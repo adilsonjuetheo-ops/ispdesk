@@ -757,7 +757,9 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // depois dizer "combinado" é apresentação em cima de recado — e mais uma
   // mensagem cobrada. Áudio e mídia ficam de fora: a transcrição pode ter
   // errado e foto com "ok" é comprovante, não promessa.
-  const lembrete = (!isAudio && !midiaData)
+  // O provedor que não manda lembrete nenhum não paga as duas consultas: sem
+  // lembrete no banco a busca só pode voltar vazia.
+  const lembrete = (!isAudio && !midiaData && tenant.lembreteFaturaAtivo)
     ? await lembreteRecenteDoCliente(tenant.id, remetente, wamid).catch(err => {
         console.error('[lembrete] Falha ao procurar lembrete recente:', err.message);
         return null;
