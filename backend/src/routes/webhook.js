@@ -15,7 +15,8 @@ import { dentroDoHorario, proximoAtendimento } from '../services/horarios.js';
 import { getLimite, getUso, incrementarUso } from '../services/limites.js';
 import { registrarAtividade } from '../jobs/encerramentoInativo.js';
 import { processarRespostaNps } from '../services/nps.js';
-import { dispensaIa, respostaAoLembreteEncerra, RESPOSTA_LEMBRETE } from '../services/mensagemCurta.js';
+import { dispensaIa, respostaAoLembreteEncerra } from '../services/mensagemCurta.js';
+import { lembreteRecenteDoCliente, montarRespostaLembrete } from '../services/lembreteResposta.js';
 import { numeroParticular, variantesTelefoneBR } from '../services/telefone.js';
 import crypto from 'crypto';
 
@@ -749,6 +750,21 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
     return;
   }
 
+  // Este cliente está respondendo a um lembrete de fatura?
+  //
+  // Precisa ficar antes da saudação: quem só avisa que vai pagar não está
+  // abrindo conversa, e abrir com "Sou o Júnior, assistente virtual..." para
+  // depois dizer "combinado" é apresentação em cima de recado — e mais uma
+  // mensagem cobrada. Áudio e mídia ficam de fora: a transcrição pode ter
+  // errado e foto com "ok" é comprovante, não promessa.
+  const lembrete = (!isAudio && !midiaData)
+    ? await lembreteRecenteDoCliente(tenant.id, remetente, wamid).catch(err => {
+        console.error('[lembrete] Falha ao procurar lembrete recente:', err.message);
+        return null;
+      })
+    : null;
+  const soAvisouQueVaiPagar = !!lembrete && respostaAoLembreteEncerra(texto);
+
   // Saudação do provedor, antes de qualquer resposta do bot.
   //
   // Vai palavra por palavra, sem passar pelo modelo: é texto de marca, e o
@@ -760,7 +776,7 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // mensal. Daí a opção entre mandar em toda conversa nova ou só no primeiro
   // contato daquele cliente.
   const saudacao = (tenant.mensagemBoasVindas || '').trim();
-  if (saudacao && conversaRecemCriada) {
+  if (saudacao && conversaRecemCriada && !soAvisouQueVaiPagar) {
     const soNoPrimeiroContato = (tenant.boasVindasQuando || 'primeiro_contato') !== 'sempre';
     // Conta as conversas do cliente: a recém-criada já está no banco, então
     // primeiro contato é exatamente uma.
@@ -805,47 +821,38 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // custava uma chamada completa, com prompt, contexto do SGP e histórico.
   // Áudio e mídia sempre vão para a IA: a transcrição pode ter errado, e uma
   // foto com "ok" é um comprovante, não um agradecimento.
-  // Resposta curta ao lembrete de fatura ("blz, daqui a pouco pago"). O
-  // lembrete fica gravado como mensagem de sistema, que nem a IA nem o filtro
-  // abaixo enxergam — para eles a resposta parecia o começo de uma conversa, e
-  // o bot se apresentava e pedia CPF a quem só avisou que vai pagar. Só vale
-  // para a primeira resposta depois do lembrete, e recente.
-  if (!isAudio && !midiaData) {
-    const idxLembrete = historico.findLastIndex(m =>
-      m.origem !== 'cliente' && /^\[Sistema\] Lembrete de fatura/.test(m.conteudo || '')
-    );
-    const lembrete = idxLembrete >= 0 ? historico[idxLembrete] : null;
-    const depoisDoLembrete = lembrete ? historico.slice(idxLembrete + 1) : [];
-    const primeiraResposta = depoisDoLembrete.length > 0
-      && depoisDoLembrete.every(m => m.origem === 'cliente')
-      && depoisDoLembrete.length === 1;
-    const recente = lembrete && Date.now() - new Date(lembrete.enviadaEm).getTime() < 5 * 24 * 60 * 60 * 1000;
-
-    if (primeiraResposta && recente && respostaAoLembreteEncerra(texto)) {
-      console.log(`[ia:dispensada] ${tenant.nome} — resposta ao lembrete "${texto.slice(0, 40)}" (agradecida e encerrada)`);
-      let wamidResposta = null;
-      try {
-        const apiRes = await enviarMensagem(wConfig, remetente, RESPOSTA_LEMBRETE);
-        wamidResposta = apiRes?.messages?.[0]?.id || null;
-      } catch (err) {
-        console.error('[ia:dispensada] Falha ao responder lembrete:', err.message);
-      }
-      await db.insert(mensagens).values({
-        conversaId: conversa.id, origem: 'bot', conteudo: RESPOSTA_LEMBRETE,
-        wamid: wamidResposta, status: 'enviada',
-      });
-      if (tenant.encerrarSemAtendente !== false) {
-        await db.insert(mensagens).values({
-          conversaId: conversa.id, origem: 'bot',
-          conteudo: '[Sistema] Conversa encerrada: o cliente respondeu ao lembrete de fatura confirmando que vai pagar.',
-        });
-        await db.update(conversas)
-          .set({ status: 'encerrada', encerradaEm: new Date() })
-          .where(eq(conversas.id, conversa.id));
-      }
-      await atualizarUltMsg(conversa.id, RESPOSTA_LEMBRETE, 'bot');
-      return;
+  // Resposta ao lembrete de fatura ("blz, daqui a pouco pago", "me aguarda
+  // mais um pouco"). Quem procura o lembrete é `lembreteRecenteDoCliente`, lá
+  // em cima: ele olha por telefone e por tempo, não dentro desta conversa.
+  // Procurar dentro dela deixava o recurso mudo justamente nos casos comuns —
+  // lembrete de ontem com a conversa já fechada, ou cadastro duplicado pelo
+  // nono dígito —, e aí o bot se apresentava e pedia CPF a quem só avisou que
+  // ia pagar.
+  if (soAvisouQueVaiPagar) {
+    const resposta = montarRespostaLembrete(tenant, cliente);
+    console.log(`[ia:dispensada] ${tenant.nome} — resposta ao lembrete "${texto.slice(0, 40)}" (agradecida e encerrada)`);
+    let wamidResposta = null;
+    try {
+      const apiRes = await enviarMensagem(wConfig, remetente, resposta);
+      wamidResposta = apiRes?.messages?.[0]?.id || null;
+    } catch (err) {
+      console.error('[ia:dispensada] Falha ao responder lembrete:', err.message);
     }
+    await db.insert(mensagens).values({
+      conversaId: conversa.id, origem: 'bot', conteudo: resposta,
+      wamid: wamidResposta, status: 'enviada',
+    });
+    if (tenant.encerrarSemAtendente !== false) {
+      await db.insert(mensagens).values({
+        conversaId: conversa.id, origem: 'bot',
+        conteudo: '[Sistema] Conversa encerrada: o cliente respondeu ao lembrete de fatura confirmando que vai pagar.',
+      });
+      await db.update(conversas)
+        .set({ status: 'encerrada', encerradaEm: new Date() })
+        .where(eq(conversas.id, conversa.id));
+    }
+    await atualizarUltMsg(conversa.id, resposta, 'bot');
+    return;
   }
 
   if (!isAudio && !midiaData) {
@@ -882,6 +889,10 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   const resultado = await processarMensagem(tenant, conversa, historico, texto, remetente, midiaData, {
     humanoDisponivel,
     proximoRetorno: humanoDisponivel ? null : proximoAtendimento(tenant.horarios),
+    // A IA não enxerga o lembrete: ele é mensagem de sistema, e muitas vezes
+    // nem está nesta conversa. Sem este aviso ela tratava "me aguarda mais um
+    // pouco" como alguém chegando do nada e pedia CPF.
+    lembrete,
   });
 
   if (resultado.tag) {

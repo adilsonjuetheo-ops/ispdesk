@@ -88,6 +88,21 @@ export const tenants = pgTable('tenants', {
   // false = o bot não encerra a conversa na hora ao fim de um lembrete ou
   // comprovante; ela segue aberta e só fecha pela inatividade abaixo.
   encerrarSemAtendente: boolean('encerrar_sem_atendente').default(true),
+  // false = conversa que já foi transferida e está na fila ('aguardando', sem
+  // ninguém assumido) nunca é encerrada pela varredura de inatividade.
+  //
+  // É diferente do flag acima: aquele protege quem JÁ tem atendente; este
+  // protege quem ainda não tem. Sem ele a fila esvaziava sozinha — na UaiFibra,
+  // 159 conversas em 60 dias foram fechadas pelo relógio sem ninguém ter
+  // atendido, e 79 desses clientes ainda receberam a pesquisa de satisfação de
+  // um atendimento que não houve.
+  //
+  // Default true preserva o comportamento de sempre pra quem não pediu isso.
+  encerrarFilaPorInatividade: boolean('encerrar_fila_por_inatividade').default(true),
+  // Resposta a quem só avisa que vai pagar depois do lembrete de fatura.
+  // Vazio = o texto padrão. {nome} vira o primeiro nome do cliente — a Express
+  // pediu "Certinho, Viviane!", e cada provedor tem o seu jeito de falar.
+  respostaLembrete: text('resposta_lembrete'),
   // Horas sem nenhuma mensagem até a conversa ser encerrada (1 a 24). A
   // UaiFibra usa 7: o que chega de madrugada ainda está na fila de manhã.
   horasInatividade: integer('horas_inatividade').default(4),

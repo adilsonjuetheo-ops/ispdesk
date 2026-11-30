@@ -196,6 +196,8 @@ export async function runMigrations() {
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS lembrete_fatura_link_assinante text`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS encerrar_humano_por_inatividade boolean DEFAULT true`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS encerrar_sem_atendente boolean DEFAULT true`;
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS encerrar_fila_por_inatividade boolean DEFAULT true`;
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS resposta_lembrete text`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS horas_inatividade integer DEFAULT 4`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aceita_pix boolean DEFAULT true`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS lembrete_fatura_dias_pos integer DEFAULT 5`;

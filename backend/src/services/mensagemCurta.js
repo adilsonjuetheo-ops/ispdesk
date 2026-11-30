@@ -82,9 +82,15 @@ export const RESPOSTA_AGRADECIMENTO = 'Por nada! 😊 Qualquer coisa, é só cha
 // Qualquer sinal de que há algo a resolver manda para a IA: pergunta, "já
 // paguei" (pode vir comprovante), problema com boleto, pedido de negociação,
 // reclamação de internet. Na dúvida, IA.
-const SINAIS_DE_DEMANDA = /\?|\bja paguei\b|\bpaguei\b|\bnao\b|\bnunca\b|internet|caiu|sem sinal|lent|boleto|pix|codigo|link|segunda via|valor|errad|desconto|negoci|parcel|cancel|juros|multa|atras|venc|problema|ajuda|atendente|falar com/;
+//
+// A palavra "internet" sozinha saiu desta lista: em "deu pra pagar a internet"
+// ela é o nome da conta, não uma reclamação, e barrava promessa de pagamento
+// legítima. Vale agora a internet com um problema junto ("sem internet",
+// "internet caiu"), e entraram "bloqueado"/"suspenso"/"cortado", que são
+// pedidos de ação e não recado.
+const SINAIS_DE_DEMANDA = /\?|\bja paguei\b|\bpaguei\b|\bnao\b|\bnunca\b|caiu|sem sinal|sem internet|internet (ta|esta|caiu|parou|nao|ruim|lenta|travando|oscilando|fora|off)|lent|bloque|suspens|cortad|boleto|pix|codigo|link|segunda via|2a via|valor|errad|desconto|negoci|parcel|cancel|juros|multa|atras|venc|problema|ajuda|atendente|falar com|reclama/;
 
-const PROMESSA = /daqui a pouco|daqui (a )?(um|uma|1|2|3|duas|tres) ?(hora|h|minuto|min)|mais tarde|ainda hoje|hoje (mesmo|eu|a noite|a tarde|cedo)|amanha|depois|ja (vou|vo|ja)|\bvou\b|\bvo\b|irei|farei|assim que|quando (eu )?(receber|chegar|sair)|no (dia|fim)|sexta|sabado|segunda|\bpago\b|pagarei|pagando|efetuar/;
+const PROMESSA = /daqui a pouco|daqui (a )?(um|uma|1|2|3|duas|tres) ?(hora|h|minuto|min)|mais tarde|ainda hoje|hoje (mesmo|eu|a noite|a tarde|cedo)|amanha|depois|ja (vou|vo|ja)|\bvou\b|\bvo\b|irei|farei|assim que|quando (eu )?(receber|chegar|sair)|no (dia|fim)|sexta|sabado|segunda|\bpago\b|pagarei|pagando|efetuar|aguarda|espera|arruma|arranja|consigo|conseguir|receber|prazo|pagar/;
 
 function normalizarTexto(texto) {
   return String(texto || '')
@@ -97,17 +103,30 @@ function normalizarTexto(texto) {
     .trim();
 }
 
+// Teto de palavras da resposta ao lembrete.
+//
+// Eram 12, e quem escreve "me aguarda mais um pouco aí, deu pra pagar a
+// internet, vou ver se consigo arrumar o dinheiro porque esse mês apertou"
+// gasta 30 — a mensagem mais sincera era justamente a que não cabia, e o bot
+// respondia pedindo CPF (caso real na Express Fibra, 29/11/2026).
+//
+// Subir o teto só é seguro porque a frase inteira continua tendo que passar
+// sem nenhum sinal de demanda: basta um "?", um "não" ou um "boleto" para
+// voltar a ser conversa de verdade e ir para a IA.
+const MAX_PALAVRAS_LEMBRETE = 40;
+
 export function respostaAoLembreteEncerra(texto) {
   const t = normalizarTexto(texto);
   // Só emoji ("👍"): a normalização apaga tudo, e quem decide é o
   // classificador de confirmação, que conhece os emojis positivos.
   if (!t) return classificarMensagemCurta(texto) !== null;
-  if (t.split(' ').length > 12) return false;
+  if (t.split(' ').length > MAX_PALAVRAS_LEMBRETE) return false;
   if (SINAIS_DE_DEMANDA.test(t) || String(texto).includes('?')) return false;
   return PROMESSA.test(t) || classificarMensagemCurta(texto) !== null;
 }
 
-export const RESPOSTA_LEMBRETE = 'Combinado, obrigado pelo retorno! 😊 Se precisar de algo, estamos à disposição.';
+// O texto da resposta ao lembrete mudou de casa: agora é por provedor, em
+// services/lembreteResposta.js (RESPOSTA_LEMBRETE_PADRAO e tenants.resposta_lembrete).
 
 // Decide se a mensagem dispensa a IA, olhando também o que o atendimento disse
 // por último. Devolve { responder: texto | null } quando dispensa, ou null

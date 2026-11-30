@@ -35,6 +35,12 @@ export async function encerramentoInativo() {
         // Atendimento humano só entra na varredura se o provedor não tiver
         // pedido pra ficar aberto até um atendente resolver e fechar na mão.
         or(ne(conversas.status, 'humano'), eq(tenants.encerrarHumanoPorInatividade, true)),
+        // A fila ('aguardando') é o estado de quem já foi transferido e ainda
+        // não tem atendente. Fechar por relógio aqui é o pior dos dois mundos:
+        // o cliente pediu gente, ninguém veio, e a conversa sai da fila como se
+        // tivesse sido resolvida — ainda com pesquisa de satisfação atrás.
+        // O provedor que pediu pra fila só sair quando alguém assumir desliga.
+        or(ne(conversas.status, 'aguardando'), eq(tenants.encerrarFilaPorInatividade, true)),
         sql`COALESCE(
           (SELECT MAX(m.enviada_em) FROM mensagens m WHERE m.conversa_id = conversas.id),
           conversas.iniciada_em

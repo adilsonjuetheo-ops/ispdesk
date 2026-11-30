@@ -2150,6 +2150,19 @@ export default function Settings() {
               </div>
             </button>
             <button type="button"
+              onClick={() => set('encerrarFilaPorInatividade', !(tenant.encerrarFilaPorInatividade !== false))}
+              className="w-full flex items-start gap-3 mt-4 text-left">
+              {tenant.encerrarFilaPorInatividade !== false
+                ? <ToggleRight className="w-9 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                : <ToggleLeft className="w-9 h-5 text-gray-300 shrink-0 mt-0.5" />}
+              <div>
+                <p className="text-sm font-medium text-gray-800">Encerrar conversa na fila por inatividade</p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Quando ativado (padrão), uma conversa que o bot já transferiu e que ainda não tem atendente também é encerrada pelo tempo sem interação acima. Desative para que ela fique na fila até alguém assumir — nada sai da fila pelo relógio, e o cliente que pediu atendimento não recebe a pesquisa de satisfação de um atendimento que não houve.
+                </p>
+              </div>
+            </button>
+            <button type="button"
               onClick={() => set('encerrarSemAtendente', !(tenant.encerrarSemAtendente !== false))}
               className="w-full flex items-start gap-3 mt-4 text-left">
               {tenant.encerrarSemAtendente !== false
@@ -2162,6 +2175,20 @@ export default function Settings() {
                 </p>
               </div>
             </button>
+            <div className="mt-4">
+              <p className="text-sm font-medium text-gray-800">Resposta a quem avisa que vai pagar</p>
+              <p className="text-xs text-gray-500 mt-0.5 mb-2">
+                Depois do lembrete de fatura, muita gente só responde "ok, vou pagar" ou pede mais prazo.
+                O bot responde isso e encerra, sem pedir documento nem oferecer 2ª via.
+                Escreva <code className="bg-gray-100 px-1 rounded">{'{nome}'}</code> onde o primeiro nome do cliente deve entrar.
+              </p>
+              <textarea rows={3}
+                value={tenant.respostaLembrete ?? ''}
+                onChange={e => set('respostaLembrete', e.target.value)}
+                placeholder="Combinado, obrigado pelo retorno! 😊 Se precisar de algo, estamos à disposição."
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              <p className="text-xs text-gray-400 mt-1">Em branco, vale o texto do exemplo acima.</p>
+            </div>
             <button type="button"
               onClick={() => set('aceitaPix', !(tenant.aceitaPix !== false))}
               className="w-full flex items-start gap-3 mt-4 text-left">

@@ -269,6 +269,22 @@ export async function processarMensagem(tenant, conversa, historico, novaMensage
   const instrucaoForaHorario = (
     tenant.horarios?.instrucaoForaHorario || tenant.horarios?.msgForaHorario || ''
   ).trim();
+  // O cliente está respondendo a um lembrete de fatura que o provedor mandou.
+  //
+  // O lembrete é gravado como mensagem de sistema e muitas vezes está em outra
+  // conversa (fechada por inatividade) ou até em outro cadastro do mesmo
+  // telefone — ou seja, o histórico aqui não mostra nada. Sem este aviso a IA
+  // lia "me aguarda mais um pouco" como alguém chegando do nada, se
+  // apresentava e pedia CPF a quem só queria avisar que ia atrasar.
+  const lembrete = atendimento.lembrete;
+  const blocoRespostaLembrete = lembrete ? `
+O CLIENTE ESTÁ RESPONDENDO A UM LEMBRETE DE FATURA:
+- O provedor mandou um lembrete de fatura ${lembrete.tipo === 'vencida' ? 'VENCIDA' : 'a vencer'} para este cliente${lembrete.detalhe ? ` (${lembrete.detalhe})` : ''}, e esta mensagem é a resposta dele.
+- O lembrete não aparece no histórico acima, mas o cliente sabe do que está falando: não trate como conversa nova, não se apresente e não peça o documento sem necessidade.
+- Se ele está só avisando que vai pagar, pedindo mais prazo ou explicando que está apertado: acolha em uma ou duas frases, sem cobrar e sem pedir dado nenhum. Não ofereça 2ª via que ele não pediu.
+- Se ele diz que já pagou, reclama do valor, do boleto ou da internet, aí sim resolva ou transfira normalmente.
+` : '';
+
   const blocoForaHorario = semAtendente ? `
 ATENDIMENTO HUMANO INDISPONÍVEL AGORA:
 - Neste momento não há nenhum atendente humano de plantão — só você.
@@ -372,7 +388,7 @@ ${atalhosProvedor}`;
   const blocoLembrete = lembreteRecente
     ? `\nLEMBRETE ENVIADO NESTA CONVERSA: o provedor mandou ao cliente um lembrete de fatura com o botão "Pagar agora", que leva ao PIX/boleto do próprio provedor (${lembreteRecente.conteudo.replace(/^\[Sistema\] /, '')}). Comprovante que chegar depois disso foi, quase sempre, pago por esse botão — é pagamento normal, a menos que o recebedor seja claramente uma pessoa física.`
     : '';
-  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}
+  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}${blocoRespostaLembrete}
 ${precisaClassificar ? `- Identifique o assunto principal desta conversa e inclua ao final da sua resposta (linha separada): TAG:categoria — onde categoria é exatamente uma de: ${TAGS_VALIDAS.join(', ')}.` : ''}`;
 
   // A hora fica sozinha no fim e fora do cache: ela muda a cada minuto, e
