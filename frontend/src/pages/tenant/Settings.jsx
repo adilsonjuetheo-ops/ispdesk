@@ -1184,6 +1184,61 @@ function TemplatesBotaoPagamento() {
   );
 }
 
+// Levantamento dos contratos bloqueados no sistema do provedor.
+//
+// Só leitura: não manda mensagem nenhuma. Serve para descobrir qual código de
+// status significa "bloqueado por falta de pagamento" no SGP deste provedor —
+// o código muda de instalação para instalação, e disparar no errado é mandar
+// cobrança para cliente que está em dia.
+function ContratosBloqueados() {
+  const [carregando, setCarregando] = useState(false);
+  const [dados, setDados] = useState(null);
+  const [erro, setErro] = useState('');
+
+  async function consultar() {
+    setCarregando(true);
+    setDados(null);
+    setErro('');
+    try {
+      const { data } = await api.post('/tenants/me/contratos-bloqueados', {});
+      setDados(data);
+    } catch (err) {
+      setErro(err.response?.data?.erro || err.message || 'Erro ao consultar');
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  const linhas = dados ? Object.entries(dados.porStatus || {}).sort((a, b) => b[1] - a[1]) : [];
+
+  return (
+    <div className="mt-3 border border-dashed border-gray-200 rounded-lg p-3 space-y-2">
+      <p className="text-xs font-medium text-gray-500">Contratos com a internet bloqueada</p>
+      <p className="text-xs text-gray-400">
+        Consulta o sistema do provedor e mostra quantos contratos ativos existem em cada código de status
+        da internet. Não envia mensagem nenhuma.
+      </p>
+      <button type="button" onClick={consultar} disabled={carregando}
+        className="text-xs px-3 py-1.5 rounded-lg bg-gray-800 text-white disabled:opacity-50">
+        {carregando ? 'Consultando...' : 'Consultar agora'}
+      </button>
+      {erro && <p className="text-xs text-red-600">{erro}</p>}
+      {dados && (
+        <div className="text-xs text-gray-700 space-y-1">
+          <p className="font-medium">{dados.ativos} contratos ativos</p>
+          {linhas.map(([codigo, qtd]) => (
+            <div key={codigo} className="flex justify-between border-b border-gray-100 py-0.5">
+              <span className="font-mono">{codigo}{codigo === 'A' ? ' (internet liberada)' : ''}</span>
+              <span>{qtd}</span>
+            </div>
+          ))}
+          {linhas.length === 0 && <p className="text-gray-400">Nenhum contrato ativo encontrado.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TestarLembreteCliente() {
   const [documento, setDocumento] = useState('');
   const [tipo, setTipo] = useState('pre');
@@ -2044,6 +2099,7 @@ export default function Settings() {
                   {tenant.lembreteFaturaAtivo && <TestarLembretes />}
                   {tenant.lembreteFaturaAtivo && <TestarLembreteCliente />}
                   {tenant.lembreteFaturaAtivo && <TemplatesBotaoPagamento />}
+                  <ContratosBloqueados />
                 </div>
               )}
             </div>
