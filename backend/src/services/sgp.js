@@ -68,8 +68,14 @@ export async function buscarContextoPorDocumentoSgp(tenant, documento) {
 // modelo não a use: o que ele não enxerga ele não chama, e isso vale mais que
 // qualquer instrução. A checagem em executarTool é a segunda tranca — uma
 // conversa antiga pode trazer a chamada no histórico depois de o plano mudar.
+//
+// Abertura de chamado pela IA está DESLIGADA por enquanto, para todos os
+// provedores: o caso técnico vai para o atendente, que abre o chamado pelo
+// botão do painel (esse continua funcionando). Para religar sem mexer no
+// código, defina IA_ABRE_CHAMADO=1 no ambiente.
+const IA_ABRE_CHAMADO = process.env.IA_ABRE_CHAMADO === '1';
 const TOOLS_POR_PLANO = {
-  abrir_chamado_tecnico: tenant => planoTemChamado(tenant.plano),
+  abrir_chamado_tecnico: tenant => IA_ABRE_CHAMADO && planoTemChamado(tenant.plano),
 };
 
 export function toolLiberada(tenant, nome) {
