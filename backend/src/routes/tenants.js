@@ -7,7 +7,7 @@ import { proximoVencimento } from '../services/vencimento.js';
 import { custoDolares, custoSemCacheDolares } from '../config/precosIa.js';
 import crypto from 'crypto';
 import { getLimite, getUso, getMes } from '../services/limites.js';
-import { buscarContextoSgp, buscarContextoPorDocumentoSgp } from '../services/sgp.js';
+import { buscarContextoSgp, buscarContextoPorDocumentoSgp, criarSgp } from '../services/sgp.js';
 import { processarProvedor as processarLembretesProvedor, testarClienteEspecifico } from '../jobs/lembreteFaturas.js';
 import { diagnosticar } from '../services/diagnostico.js';
 
@@ -191,6 +191,49 @@ router.post('/me/testar-sgp', autenticar, async (req, res) => {
       ? await buscarContextoPorDocumentoSgp(tenant, documento)
       : await buscarContextoSgp(tenant, telefone);
     res.json({ ok: true, resultado });
+  } catch (err) {
+    res.status(502).json({ ok: false, erro: err.message });
+  }
+});
+
+// Quem está com a internet bloqueada agora, direto do sistema do provedor.
+//
+// NÃO manda mensagem nenhuma: é só leitura. Existe porque o código que o SGP
+// usa para "bloqueado" muda de instalação para instalação, e disparar template
+// no código errado é mandar cobrança para cliente em dia. Sem `codigos`,
+// devolve só quantos contratos ativos existem em cada status; com `codigos`,
+// devolve também a lista daqueles, para conferir caso a caso antes de ligar
+// qualquer disparo.
+router.post('/me/contratos-bloqueados', autenticar, async (req, res) => {
+  if (!req.user.tenantId) return res.status(403).json({ erro: 'Sem tenant' });
+  if (req.user.role !== 'admin') return res.status(403).json({ erro: 'Apenas admins' });
+
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, req.user.tenantId)).limit(1);
+  if (!tenant) return res.status(404).json({ erro: 'Provedor não encontrado' });
+  if (!tenant.sgpTipo || !tenant.sgpApiKey) {
+    return res.status(400).json({ erro: 'SGP não configurado' });
+  }
+
+  const sgp = criarSgp(tenant);
+  if (!sgp || typeof sgp.listarContratosBloqueados !== 'function') {
+    return res.status(400).json({ erro: 'Este SGP não sabe listar contratos bloqueados' });
+  }
+
+  const codigos = Array.isArray(req.body?.codigos) ? req.body.codigos.map(String) : [];
+
+  try {
+    const resultado = await sgp.listarContratosBloqueados(codigos);
+    if (resultado?.suportado === false) {
+      return res.status(400).json({ erro: `Adaptador ${tenant.sgpTipo} ainda não lista contratos bloqueados` });
+    }
+    // A lista pode ser grande; a resposta leva só uma amostra para conferência.
+    res.json({
+      ok: true,
+      ativos: resultado.ativos,
+      porStatus: resultado.porStatus,
+      encontrados: resultado.contratos.length,
+      amostra: resultado.contratos.slice(0, 20),
+    });
   } catch (err) {
     res.status(502).json({ ok: false, erro: err.message });
   }

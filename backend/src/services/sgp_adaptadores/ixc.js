@@ -1256,6 +1256,65 @@ export class IxcAdaptador extends SgpAdaptador {
     return this.#titulosParaLembrete(await this.#semContratoEncerrado(faturas));
   }
 
+  // Contratos com a internet bloqueada agora.
+  //
+  // Primeiro varre os contratos ATIVOS e conta por `status_internet`, porque o
+  // código que significa "bloqueado por falta de pagamento" não é o mesmo em
+  // toda instalação do IXC. Só o que o adaptador já sabe com certeza é que
+  // `A` é liberado (é o teste que o contexto do bot usa há meses); o resto
+  // precisa ser olhado antes de virar disparo de mensagem paga.
+  //
+  // `codigos` vazio devolve só a contagem, sem lista: é o modo diagnóstico,
+  // para o provedor confirmar qual código é o dele antes de mandar qualquer
+  // coisa para qualquer cliente.
+  async listarContratosBloqueados(codigos = [], { limite = 4000 } = {}) {
+    const rp = 500;
+    let page = 1;
+    let contratos = [];
+
+    while (contratos.length < limite) {
+      const data = await this.#listar('cliente_contrato', {
+        qtype: 'cliente_contrato.status',
+        query: 'A',
+        oper: '=',
+        page: String(page),
+        rp: String(rp),
+        sortname: 'cliente_contrato.id',
+        sortorder: 'asc',
+      });
+
+      const pagina = data?.registros || [];
+      contratos = contratos.concat(pagina);
+
+      const total = Number(data?.total ?? contratos.length);
+      if (pagina.length === 0 || contratos.length >= total) break;
+      page++;
+    }
+
+    const porStatus = {};
+    for (const ct of contratos) {
+      const st = ct.status_internet || '(vazio)';
+      porStatus[st] = (porStatus[st] || 0) + 1;
+    }
+
+    const alvo = (codigos || []).filter(Boolean);
+    const bloqueados = alvo.length
+      ? contratos.filter(ct => alvo.includes(ct.status_internet))
+      : [];
+
+    return {
+      suportado: true,
+      ativos: contratos.length,
+      porStatus,
+      contratos: bloqueados.map(ct => ({
+        idContrato: String(ct.id),
+        idCliente: String(ct.id_cliente),
+        statusInternet: ct.status_internet,
+        plano: ct.contrato || null,
+      })),
+    };
+  }
+
   async buscarTelefonePorDocumento(doc) {
     // A varredura já carregou o cliente para montar o título; reaproveita em
     // vez de consultar o IXC de novo pelo mesmo cadastro.

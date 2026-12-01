@@ -48,6 +48,16 @@ export class SgpAdaptador {
     return [];
   }
 
+  // Quem está com a internet bloqueada agora, para o aviso de suspensão.
+  //
+  // Devolve { porStatus, contratos }: a contagem por código de status serve
+  // para descobrir, em cada provedor, qual código significa "bloqueado por
+  // falta de pagamento" — isso muda de instalação para instalação, e mandar
+  // template para o código errado é mandar cobrança para quem está em dia.
+  async listarContratosBloqueados() {
+    return { porStatus: {}, contratos: [], suportado: false };
+  }
+
   // Retorna o telefone (formato apto a WhatsApp) do cliente pelo CPF/CNPJ, ou null.
   async buscarTelefonePorDocumento(doc) {
     return null;

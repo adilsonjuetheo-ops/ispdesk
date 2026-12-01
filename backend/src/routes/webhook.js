@@ -332,6 +332,20 @@ router.post('/', async (req, res) => {
               || msg.interactive?.list_reply?.title
               || null;
             if (!texto) continue;
+          } else if (msg.type === 'button') {
+            // Toque em botão de RESPOSTA RÁPIDA DE TEMPLATE.
+            //
+            // É um tipo diferente do 'interactive' acima: aquele é o botão
+            // mandado dentro da janela de 24h, este é o botão que vem no
+            // template. A Meta manda `button.text` (o que está escrito no
+            // botão) e `button.payload` (o que foi cadastrado no template).
+            //
+            // Faltava aqui, e caía no `else` abaixo: o cliente tocava no botão
+            // do template e o bot não respondia nada. Em mensagem paga isso é
+            // o pior resultado possível — gastou o template e ainda pareceu
+            // que o sistema travou.
+            texto = msg.button?.text || msg.button?.payload || null;
+            if (!texto) continue;
           } else {
             // Ignora outros tipos silenciosamente (sticker, reação, etc.)
             continue;
