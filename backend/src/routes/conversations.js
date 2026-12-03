@@ -98,19 +98,43 @@ async function resolverWConfig(tenant, conversa) {
 const MIME_TYPES_PERMITIDOS = new Set([
   'image/jpeg', 'image/png', 'image/webp',
   'audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/webm',
-  'application/pdf', 'text/plain',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
+
+// Documentos, decididos pela extensão: o celular costuma mandar .kml e .csv
+// sem tipo nenhum ou com um tipo que a Meta recusa. O valor é o tipo com que
+// o arquivo sobe para a Meta, que só aceita PDF, texto e Office. KML, GPX e
+// CSV são texto puro, então vão como texto — o cliente recebe com o nome e a
+// extensão originais. Caso real: UaiFibra não conseguia repassar um .kml de
+// localização.
+const DOCUMENTOS_POR_EXTENSAO = {
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  csv: 'text/plain',
+  kml: 'text/plain',
+  gpx: 'text/plain',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
   fileFilter: (req, arquivo, callback) => {
-    if (!MIME_TYPES_PERMITIDOS.has(arquivo.mimetype)) {
-      return callback(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'arquivo'));
+    if (MIME_TYPES_PERMITIDOS.has(arquivo.mimetype)) return callback(null, true);
+    const ext = String(arquivo.originalname || '').split('.').pop().toLowerCase();
+    const tipoDoc = DOCUMENTOS_POR_EXTENSAO[ext];
+    if (tipoDoc) {
+      arquivo.mimetype = tipoDoc;
+      return callback(null, true);
     }
-    callback(null, true);
+    const err = new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'arquivo');
+    err.erroUsuario = `O WhatsApp não aceita este tipo de arquivo${ext && ext !== arquivo.originalname?.toLowerCase() ? ` (.${ext})` : ''}. `
+      + 'Formatos aceitos: imagem, áudio, PDF, texto (TXT, CSV, KML, GPX), Word, Excel e PowerPoint.';
+    callback(err);
   },
 });
 

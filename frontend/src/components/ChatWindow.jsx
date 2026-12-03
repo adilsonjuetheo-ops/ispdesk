@@ -1792,7 +1792,7 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
         {(aba === 'resposta' || aba === 'nota') && (
           <form onSubmit={handleEnviar}>
             <input ref={fileRef} type="file" className="hidden"
-              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+              accept="image/*,.pdf,.txt,.csv,.kml,.gpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
               onChange={handleEnviarArquivo}
               disabled={!podeAtuar}
             />

@@ -124,7 +124,9 @@ app.get('/api/health', (req, res) => res.json({
 app.use((err, req, res, next) => {
   if (err?.name === 'MulterError') {
     const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
-    return res.status(status).json({ erro: 'Arquivo inválido ou fora dos limites permitidos' });
+    const erro = err.erroUsuario
+      || (err.code === 'LIMIT_FILE_SIZE' ? 'Arquivo grande demais: o limite é 10 MB.' : 'Arquivo inválido ou fora dos limites permitidos');
+    return res.status(status).json({ erro });
   }
   if (err?.status === 403) {
     return res.status(403).json({ erro: 'Origem não permitida' });
