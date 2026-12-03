@@ -526,6 +526,18 @@ router.patch('/:id/vencimento', async (req, res) => {
   res.json(tenant);
 });
 
+// Provedor que acerta a mensalidade por fora (boleto, transferência). Com
+// 'externo' o cron de cobrança não gera PIX, não suspende, e o painel dele
+// para de mostrar o aviso de PIX pendente. Volta ao PIX com /renovar.
+router.post('/:id/pagamento-externo', async (req, res) => {
+  const [tenant] = await db.update(tenants)
+    .set({ statusPagamento: 'externo', mpPaymentId: null, atualizadoEm: new Date() })
+    .where(eq(tenants.id, req.params.id))
+    .returning({ statusPagamento: tenants.statusPagamento, proximoVencimento: tenants.proximoVencimento });
+  if (!tenant) return res.status(404).json({ erro: 'Provedor não encontrado' });
+  res.json(tenant);
+});
+
 router.post('/:id/renovar', async (req, res) => {
   // Estica a partir do vencimento atual, não de hoje: senão o dia da cobrança
   // anda no calendário toda vez que a renovação acontece com atraso.

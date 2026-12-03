@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../lib/api.js';
 import { ORDEM_PLANOS, labelPlano, precoPlano } from '../../lib/planos.js';
-import { ArrowLeft, Plus, X, Loader2, Pencil, Trash2, Save, Upload, Building2, MapPin, AlertTriangle, ToggleLeft, ToggleRight, KeyRound, QrCode, CheckCircle, Clock, Ban } from 'lucide-react';
+import { ArrowLeft, Plus, X, Loader2, Pencil, Trash2, Save, Upload, Building2, MapPin, AlertTriangle, ToggleLeft, ToggleRight, KeyRound, QrCode, CheckCircle, Clock, Ban, Banknote } from 'lucide-react';
 
 // Data no formato do <input type="date">, lida no fuso de Brasília: o
 // vencimento é um timestamp, e converter pelo fuso do navegador devolveria o
@@ -235,6 +235,16 @@ export default function TenantDetail() {
     } catch (err) {
       setErro(err.response?.data?.erro || 'Erro ao renovar');
     } finally { setRenovando(false); }
+  };
+
+  const handlePagaPorFora = async () => {
+    if (!window.confirm('Marcar este provedor como "paga por fora"? Ele deixa de receber PIX automático, não é suspenso por falta de PIX e o aviso de pagamento pendente some do painel dele.')) return;
+    try {
+      const { data } = await api.post(`/tenants/${id}/pagamento-externo`);
+      setTenant(t => ({ ...t, statusPagamento: data.statusPagamento, proximoVencimento: data.proximoVencimento }));
+    } catch (err) {
+      setErro(err.response?.data?.erro || 'Erro ao marcar pagamento por fora');
+    }
   };
 
   const handleAjustarVenc = async () => {
@@ -530,6 +540,11 @@ export default function TenantDetail() {
                   <Ban className="w-3.5 h-3.5" /> Vencido há {Math.abs(dias)} dia(s)
                 </span>
               )}
+              {tenant.statusPagamento === 'externo' && (
+                <span className="flex items-center gap-1.5 text-xs bg-sky-500/20 text-sky-300 border border-sky-700/40 px-3 py-1 rounded-full">
+                  <Banknote className="w-3.5 h-3.5" /> Paga por fora — sem PIX automático
+                </span>
+              )}
               {tenant.statusPagamento === 'pendente' && (
                 <span className="flex items-center gap-1.5 text-xs bg-amber-500/20 text-amber-300 border border-amber-700/40 px-3 py-1 rounded-full">
                   <Clock className="w-3.5 h-3.5" /> PIX pendente
@@ -567,6 +582,15 @@ export default function TenantDetail() {
             {renovando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
             Renovar 30 dias
           </button>
+          {tenant.statusPagamento !== 'externo' && (
+            <button
+              onClick={handlePagaPorFora}
+              className="flex items-center gap-2 bg-sky-700/30 hover:bg-sky-700/50 border border-sky-700/60 text-sky-300 px-4 py-2 rounded-lg text-sm font-medium"
+            >
+              <Banknote className="w-4 h-4" />
+              Paga por fora
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-5">
