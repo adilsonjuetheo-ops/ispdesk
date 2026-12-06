@@ -103,6 +103,15 @@ export const tenants = pgTable('tenants', {
   // Vazio = o texto padrão. {nome} vira o primeiro nome do cliente — a Express
   // pediu "Certinho, Viviane!", e cada provedor tem o seu jeito de falar.
   respostaLembrete: text('resposta_lembrete'),
+  // Nomes que aparecem legitimamente como RECEBEDOR nos comprovantes deste
+  // provedor, um por linha.
+  //
+  // A regra do bot era "recebedor com nome de pessoa = pagamento por fora,
+  // transfere". Isso inverte em quem recebe na conta de pessoa física: o PIX
+  // que o próprio bot manda na Express paga CARLOS GABRIEL DO NASCIMENTO, e
+  // 185 comprovantes legítimos em 60 dias viraram transferência. Na Microdata
+  // um terço dos PIX paga ALLAN LOPES RIBEIRO, mesmo caso.
+  recebedoresLegitimos: text('recebedores_legitimos'),
   // Horas sem nenhuma mensagem até a conversa ser encerrada (1 a 24). A
   // UaiFibra usa 7: o que chega de madrugada ainda está na fila de manhã.
   horasInatividade: integer('horas_inatividade').default(4),

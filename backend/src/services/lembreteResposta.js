@@ -91,3 +91,48 @@ export function montarRespostaLembrete(tenant, cliente) {
     ? modelo.replace(/\{nome\}/g, nome)
     : modelo.replace(/,?\s*\{nome\}/g, '').replace(/\s+([!?.,])/g, '$1');
 }
+
+// O provedor mandou a este cliente algo de pagamento nos últimos dias?
+//
+// Serve para o comprovante: a regra do bot presume "pagamento por fora" quando
+// o recebedor é pessoa física, e a exceção era "a menos que o provedor tenha
+// mandado o código NESTA CONVERSA". Só que a 2ª via sai num dia, a conversa
+// fecha por inatividade em 4 horas e o comprovante chega no dia seguinte, em
+// conversa nova — a exceção nunca valia. Caso real: Express, 04/12 o bot
+// mandou o PIX, 05/12 a cliente mandou o comprovante e foi transferida.
+//
+// Por telefone e por tempo, pelo mesmo motivo de `lembreteRecenteDoCliente`:
+// o cadastro do cliente pode estar duplicado pelo nono dígito.
+export async function cobrancaEnviadaRecente(tenantId, telefone, dias = 7) {
+  const variantes = variantesTelefoneBR(telefone);
+  if (!variantes.length) return null;
+  const grafias = sql.join(variantes.map(v => sql`${v}`), sql`, `);
+
+  const { rows } = await db.execute(sql`
+    SELECT m.conteudo, m.enviada_em
+      FROM ${mensagens} m
+      JOIN ${conversas} c ON c.id = m.conversa_id
+      JOIN ${clientes} cl ON cl.id = c.cliente_id
+     WHERE c.tenant_id = ${tenantId}
+       AND cl.whatsapp IN (${grafias})
+       AND m.origem <> 'cliente'
+       AND m.enviada_em > now()::timestamp - make_interval(days => ${dias})
+       AND (m.conteudo LIKE '[Sistema] Lembrete de fatura%'
+            OR m.conteudo LIKE '00020126%'
+            OR m.conteudo LIKE '[Arquivo] boleto%')
+     ORDER BY m.enviada_em DESC
+     LIMIT 1
+  `);
+  const achado = rows[0];
+  if (!achado) return null;
+
+  const texto = String(achado.conteudo || '');
+  const tipo = texto.startsWith('[Sistema] Lembrete')
+    ? 'lembrete de fatura'
+    : texto.startsWith('[Arquivo] boleto') ? 'boleto em PDF' : 'código PIX da fatura';
+
+  const dia = new Date(achado.enviada_em)
+    .toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+  return { tipo, dia };
+}

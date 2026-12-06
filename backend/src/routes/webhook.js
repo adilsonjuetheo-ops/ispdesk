@@ -16,7 +16,7 @@ import { getLimite, getUso, incrementarUso } from '../services/limites.js';
 import { registrarAtividade } from '../jobs/encerramentoInativo.js';
 import { processarRespostaNps } from '../services/nps.js';
 import { dispensaIa, respostaAoLembreteEncerra } from '../services/mensagemCurta.js';
-import { lembreteRecenteDoCliente, montarRespostaLembrete } from '../services/lembreteResposta.js';
+import { lembreteRecenteDoCliente, montarRespostaLembrete, cobrancaEnviadaRecente } from '../services/lembreteResposta.js';
 import { numeroParticular, variantesTelefoneBR } from '../services/telefone.js';
 import crypto from 'crypto';
 
@@ -902,8 +902,21 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // Fora do horário o assistente continua atendendo — só precisa saber que não
   // há atendente humano para assumir e quando a equipe retorna.
   const humanoDisponivel = dentroDoHorario(tenant.horarios);
+  // Comprovante chegando: o bot precisa saber se o provedor mandou PIX, boleto
+  // ou lembrete para este cliente nos últimos dias, mesmo que tenha sido em
+  // outra conversa. Sem isso ele lê um comprovante solto e presume pagamento
+  // feito por fora. Só consulta quando veio mídia — é aí que mora o
+  // comprovante, e são poucas mensagens por dia.
+  const cobrancaRecente = midiaData
+    ? await cobrancaEnviadaRecente(tenant.id, remetente).catch(err => {
+        console.error('[comprovante] Falha ao procurar cobrança recente:', err.message);
+        return null;
+      })
+    : null;
+
   const resultado = await processarMensagem(tenant, conversa, historico, texto, remetente, midiaData, {
     humanoDisponivel,
+    cobrancaRecente,
     proximoRetorno: humanoDisponivel ? null : proximoAtendimento(tenant.horarios),
     // A IA não enxerga o lembrete: ele é mensagem de sistema, e muitas vezes
     // nem está nesta conversa. Sem este aviso ela tratava "me aguarda mais um

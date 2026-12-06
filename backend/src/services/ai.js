@@ -277,6 +277,17 @@ export async function processarMensagem(tenant, conversa, historico, novaMensage
   // lia "me aguarda mais um pouco" como alguém chegando do nada, se
   // apresentava e pedia CPF a quem só queria avisar que ia atrasar.
   const lembrete = atendimento.lembrete;
+
+  // O provedor mandou PIX, boleto ou lembrete para este cliente nos últimos
+  // dias — possivelmente em outra conversa, já encerrada. É o que falta para o
+  // bot ler o comprovante como pagamento da cobrança dele, e não como dinheiro
+  // que apareceu do nada.
+  const cobranca = atendimento.cobrancaRecente;
+  const blocoCobranca = cobranca ? `
+COBRANÇA JÁ ENVIADA A ESTE CLIENTE:
+- O provedor mandou a este cliente ${cobranca.tipo} em ${cobranca.dia}. Pode ter sido em outra conversa, que não aparece no histórico acima.
+- Comprovante que chegar agora é, quase certamente, o pagamento dessa cobrança: trate como pagamento normal pelo código do provedor, agradeça e encerre, mesmo que o nome do recebedor seja de pessoa física.
+` : '';
   const blocoRespostaLembrete = lembrete ? `
 O CLIENTE ESTÁ RESPONDENDO A UM LEMBRETE DE FATURA:
 - O provedor mandou um lembrete de fatura ${lembrete.tipo === 'vencida' ? 'VENCIDA' : 'a vencer'} para este cliente${lembrete.detalhe ? ` (${lembrete.detalhe})` : ''}, e esta mensagem é a resposta dele.
@@ -304,6 +315,15 @@ ATENDIMENTO HUMANO INDISPONÍVEL AGORA:
   // na segunda linha: ela invalidava todo o resto a cada minuto.
   //
   // A segunda junta o que muda a cada chamada e fica depois do ponto de corte.
+  // Nomes que podem aparecer como recebedor sem que o pagamento seja "por
+  // fora". Fica aqui, e não numa lista fixa no prompt, porque é a conta de
+  // cada provedor: a Express recebe em conta de pessoa física, e sem isto todo
+  // comprovante dela parecia pagamento feito por fora.
+  const recebedores = String(tenant.recebedoresLegitimos || '')
+    .split(/[\n;]+/).map(x => x.trim()).filter(Boolean);
+  const blocoRecebedores = recebedores.length ? `
+  - RECEBEDORES LEGÍTIMOS DESTE PROVEDOR: ${recebedores.join(' / ')}. Comprovante cujo recebedor, beneficiário ou favorecido seja um desses nomes — mesmo sendo nome de pessoa física, mesmo com CPF — é pagamento NORMAL, feito pelo código do provedor. Basta bater o começo do nome: o comprovante costuma cortar o nome no meio.` : '';
+
   const parteEstavel = `${tenant.systemPrompt || ''}
 
 ${(tenant.mensagemBoasVindas || '').trim() ? `A SAUDAÇÃO JÁ FOI ENVIADA:
@@ -347,8 +367,9 @@ IMAGENS E DOCUMENTOS:
 - COMPROVANTE DE PAGAMENTO — o tratamento depende de COMO o cliente pagou:
   - Pelo PIX copia e cola, QR Code, link "Pagar agora" ou boleto que o provedor enviou: o sistema concilia sozinho. Responda com UMA frase curta agradecendo e dizendo que a baixa aparece em instantes (ex.: "Obrigado pelo pagamento! 😊 A baixa aparece no sistema em instantes."), NÃO transfira e escreva na última linha ACTION:ENCERRAR — a conversa é encerrada, porque não há mais nada a resolver.
   - O app ou banco que aparece no comprovante — Mercado Pago, Nubank, PicPay, Caixa, qualquer outro — NÃO torna o pagamento avulso nem faz dele "plataforma externa": é apenas de onde o cliente pagou. Comprovante de boleto pago ou de PIX feito com o código do provedor é pagamento normal, venha do app que vier.
-  - Para saber se foi pelo código do provedor, olhe QUEM RECEBEU no comprovante. É pagamento normal quando o recebedor é o próprio provedor (${tenant.nome} ou a razão social de uma empresa), ou um banco/intermediário de cobrança (Efí, Gerencianet, Asaas, Iugu, Juno, Cora, Inter, Sicoob, Sicredi e similares), ou quando aparece "Pix Copia e Cola", "QR Code", "pagamento de boleto", linha digitável ou identificador da cobrança. Também é normal quando o provedor acabou de mandar nesta conversa um lembrete, 2ª via, link "Pagar agora" ou código PIX e o comprovante veio em seguida.
-  - Só trate como avulso quando o comprovante mostrar que o cliente claramente NÃO usou o código do provedor: PIX para uma PESSOA FÍSICA (recebedor com nome de pessoa e CPF, inclusive o dono ou alguém da equipe), TED/transferência para conta de pessoa ou depósito em dinheiro.
+  - Comprovante de BOLETO pago é sempre pagamento normal, nunca avulso: boleto só existe porque o provedor emitiu. Reconhece-se pelos campos próprios de boleto — "valor original", juros, multa, desconto, abatimento, vencimento, linha digitável, "pagamento de boleto" — e NÃO importa o nome que apareça como beneficiário ou recebedor.
+  - Para saber se foi pelo código do provedor, olhe QUEM RECEBEU no comprovante. É pagamento normal quando o recebedor é o próprio provedor (${tenant.nome} ou a razão social de uma empresa), ou um banco/intermediário de cobrança (Efí, Gerencianet, Asaas, Iugu, Juno, Cora, Inter, Sicoob, Sicredi e similares), ou quando aparece "Pix Copia e Cola", "QR Code", "pagamento de boleto", linha digitável ou identificador da cobrança. Também é normal quando o provedor acabou de mandar nesta conversa um lembrete, 2ª via, link "Pagar agora" ou código PIX e o comprovante veio em seguida.${blocoRecebedores}
+  - Só trate como avulso quando o comprovante mostrar que o cliente claramente NÃO usou o código do provedor: PIX para uma PESSOA FÍSICA cujo nome NÃO esteja entre os recebedores legítimos acima, TED/transferência para conta de pessoa ou depósito em dinheiro.
   - Comprovante avulso: responda com UMA frase curta — só agradeça e diga que vai passar para a equipe dar a baixa (ex.: "Obrigado pelo comprovante! 😊 Já vou passar para a equipe dar a baixa.") — e TRANSFIRA na mesma resposta escrevendo ACTION:HANDOFF:comprovante de pagamento avulso — dar baixa manual. Nada além disso: não peça CPF, CNPJ nem outro dado (o atendente identifica pelo próprio comprovante), não comente faturas, valores ou situação do contrato, não dê orientação sobre próximos pagamentos e não repreenda.
   - Se o cliente mandar comprovante feito pelo código do provedor e os dados do SGP mostrarem o acesso liberado e a fatura sumida logo depois, foi o pagamento dele que fez isso — comemore com ele, não trate como se a cobrança nunca tivesse existido.
   - Na dúvida sobre a forma de pagamento, trate como pagamento normal: agradeça, diga que a baixa aparece em instantes e NÃO transfira — mas, na dúvida, NÃO escreva ACTION:ENCERRAR.
@@ -388,7 +409,7 @@ ${atalhosProvedor}`;
   const blocoLembrete = lembreteRecente
     ? `\nLEMBRETE ENVIADO NESTA CONVERSA: o provedor mandou ao cliente um lembrete de fatura com o botão "Pagar agora", que leva ao PIX/boleto do próprio provedor (${lembreteRecente.conteudo.replace(/^\[Sistema\] /, '')}). Comprovante que chegar depois disso foi, quase sempre, pago por esse botão — é pagamento normal, a menos que o recebedor seja claramente uma pessoa física.`
     : '';
-  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}${blocoRespostaLembrete}
+  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}${blocoRespostaLembrete}${blocoCobranca}
 ${precisaClassificar ? `- Identifique o assunto principal desta conversa e inclua ao final da sua resposta (linha separada): TAG:categoria — onde categoria é exatamente uma de: ${TAGS_VALIDAS.join(', ')}.` : ''}`;
 
   // A hora fica sozinha no fim e fora do cache: ela muda a cada minuto, e

@@ -2245,6 +2245,22 @@ export default function Settings() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
               <p className="text-xs text-gray-400 mt-1">Em branco, vale o texto do exemplo acima.</p>
             </div>
+            <div className="mt-4">
+              <p className="text-sm font-medium text-gray-800">Quem aparece como recebedor nos comprovantes</p>
+              <p className="text-xs text-gray-500 mt-0.5 mb-2">
+                Um nome por linha. Serve para o bot não confundir pagamento legítimo com pagamento feito por fora:
+                se o provedor recebe em conta de pessoa física, o comprovante mostra o nome de uma pessoa, e sem
+                isso o bot transfere todo comprovante para a equipe dar baixa na mão.
+              </p>
+              <textarea rows={3}
+                value={tenant.recebedoresLegitimos ?? ''}
+                onChange={e => set('recebedoresLegitimos', e.target.value)}
+                placeholder="NOME DA EMPRESA LTDA"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono" />
+              <p className="text-xs text-gray-400 mt-1">
+                Confira num comprovante real, no campo "recebedor" ou "beneficiário". Vale o começo do nome.
+              </p>
+            </div>
             <button type="button"
               onClick={() => set('aceitaPix', !(tenant.aceitaPix !== false))}
               className="w-full flex items-start gap-3 mt-4 text-left">

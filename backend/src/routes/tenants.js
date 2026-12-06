@@ -125,7 +125,7 @@ router.put('/me', autenticar, async (req, res) => {
     assinaturaTipo, assinaturaToken, assinaturaExtra,
     lembreteFaturaAtivo, lembreteFaturaTemplatePre, lembreteFaturaTemplatePos, lembreteFaturaIdioma,
     lembreteFaturaLinkAssinante, lembreteFaturaDiasPos, contratoModelo, desbloqueioPrazo,
-    encerrarHumanoPorInatividade, encerrarSemAtendente, encerrarFilaPorInatividade, respostaLembrete,
+    encerrarHumanoPorInatividade, encerrarSemAtendente, encerrarFilaPorInatividade, respostaLembrete, recebedoresLegitimos,
     horasInatividade, aceitaPix, npsAtivo, numerosIgnorados,
     custoMsgServico, custoMsgUtilidade,
   } = req.body;
@@ -157,6 +157,7 @@ router.put('/me', autenticar, async (req, res) => {
       encerrarSemAtendente: encerrarSemAtendente !== false,
       encerrarFilaPorInatividade: encerrarFilaPorInatividade !== false,
       respostaLembrete: respostaLembrete?.trim() || null,
+      recebedoresLegitimos: recebedoresLegitimos?.trim() || null,
       horasInatividade: Math.min(Math.max(Math.round(Number(horasInatividade)) || 4, 1), 24),
       aceitaPix: aceitaPix !== false,
       npsAtivo: npsAtivo !== false,
