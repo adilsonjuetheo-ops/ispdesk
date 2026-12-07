@@ -58,6 +58,13 @@ export class SgpAdaptador {
     return { porStatus: {}, contratos: [], suportado: false };
   }
 
+  // Candidatos ao aviso de internet suspensa: um por contrato bloqueado, com
+  // as faturas vencidas daquele contrato. Vazio = o SGP não sabe responder, e
+  // o job não manda nada (melhor não avisar do que avisar quem está em dia).
+  async listarSuspensosParaAviso() {
+    return [];
+  }
+
   // Retorna o telefone (formato apto a WhatsApp) do cliente pelo CPF/CNPJ, ou null.
   async buscarTelefonePorDocumento(doc) {
     return null;

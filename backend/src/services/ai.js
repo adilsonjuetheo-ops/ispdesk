@@ -288,7 +288,20 @@ COBRANÇA JÁ ENVIADA A ESTE CLIENTE:
 - O provedor mandou a este cliente ${cobranca.tipo} em ${cobranca.dia}. Pode ter sido em outra conversa, que não aparece no histórico acima.
 - Comprovante que chegar agora é, quase certamente, o pagamento dessa cobrança: trate como pagamento normal pelo código do provedor, agradeça e encerre, mesmo que o nome do recebedor seja de pessoa física.
 ` : '';
-  const blocoRespostaLembrete = lembrete ? `
+  // Aviso de internet suspensa: o cliente está cortado e recebeu dois botões.
+  // Tocar num deles chega aqui como o texto do botão ("Quero liberar agora"),
+  // e sem este bloco a IA leria isso como um pedido solto, sem saber que foi o
+  // provedor que ofereceu — e ainda poderia prometer o que não pode entregar.
+  const blocoSuspensao = lembrete?.tipo === 'suspensa' ? `
+A INTERNET DESTE CLIENTE ESTÁ CORTADA POR FALTA DE PAGAMENTO:
+- O provedor avisou isso a ele por mensagem${lembrete.detalhe ? ` (${lembrete.detalhe})` : ''} e ofereceu dois botões: "Quero liberar agora" e "Enviar minha fatura". Esta mensagem é a resposta dele.
+- Se ele tocou em "Quero liberar agora" (ou pede para religar, liberar, voltar a internet): é pedido de desbloqueio em confiança. Faça o que o provedor permite para este caso, sem repetir a cobrança e sem pedir dado que você já tem.
+- Se ele tocou em "Enviar minha fatura" (ou pede boleto, PIX, 2ª via): mande a 2ª via.
+- Se o desbloqueio não puder ser feito, diga só isso e transfira. Não prometa prazo, desconto nem parcelamento — isso é com o atendente.
+- Ele já sabe que está cortado e quanto deve: não comece explicando a dívida de novo.
+` : '';
+
+  const blocoRespostaLembrete = lembrete && lembrete.tipo !== 'suspensa' ? `
 O CLIENTE ESTÁ RESPONDENDO A UM LEMBRETE DE FATURA:
 - O provedor mandou um lembrete de fatura ${lembrete.tipo === 'vencida' ? 'VENCIDA' : 'a vencer'} para este cliente${lembrete.detalhe ? ` (${lembrete.detalhe})` : ''}, e esta mensagem é a resposta dele.
 - O lembrete não aparece no histórico acima, mas o cliente sabe do que está falando: não trate como conversa nova, não se apresente e não peça o documento sem necessidade.
@@ -412,7 +425,7 @@ ${atalhosProvedor}`;
   const blocoLembrete = lembreteRecente
     ? `\nLEMBRETE ENVIADO NESTA CONVERSA: o provedor mandou ao cliente um lembrete de fatura com o botão "Pagar agora", que leva ao PIX/boleto do próprio provedor (${lembreteRecente.conteudo.replace(/^\[Sistema\] /, '')}). Comprovante que chegar depois disso foi, quase sempre, pago por esse botão — é pagamento normal, a menos que o recebedor seja claramente uma pessoa física.`
     : '';
-  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}${blocoRespostaLembrete}${blocoCobranca}
+  const parteConversa = `${contextoSgp}${blocoForaHorario}${blocoLembrete}${blocoSuspensao}${blocoRespostaLembrete}${blocoCobranca}
 ${precisaClassificar ? `- Identifique o assunto principal desta conversa e inclua ao final da sua resposta (linha separada): TAG:categoria — onde categoria é exatamente uma de: ${TAGS_VALIDAS.join(', ')}.` : ''}`;
 
   // A hora fica sozinha no fim e fora do cache: ela muda a cada minuto, e

@@ -1239,6 +1239,115 @@ function ContratosBloqueados() {
   );
 }
 
+function AvisoSuspensao({ tenant, set }) {
+  const [carregando, setCarregando] = useState(false);
+  const [res, setRes] = useState(null);
+  const [erro, setErro] = useState('');
+
+  async function simular() {
+    setCarregando(true);
+    setRes(null);
+    setErro('');
+    try {
+      const { data } = await api.post('/tenants/me/testar-aviso-suspensao', { simular: true });
+      setRes(data.resultado);
+    } catch (err) {
+      setErro(err.response?.data?.erro || err.message || 'Erro ao simular');
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 border-t border-gray-100 pt-4">
+      <h3 className="text-sm font-medium text-gray-700 mb-1">Aviso de internet suspensa</h3>
+      <p className="text-xs text-gray-500 mb-3">
+        Avisa quem está com a internet cortada por falta de pagamento, com botões de
+        &ldquo;liberar agora&rdquo; e &ldquo;enviar minha fatura&rdquo;. Vai uma vez por fatura,
+        só para contrato com <strong>uma única</strong> fatura vencida dentro do prazo abaixo.
+      </p>
+      <label className="flex items-center gap-2 text-sm text-gray-700 mb-3">
+        <input
+          type="checkbox"
+          checked={!!tenant.avisoSuspensaoAtivo}
+          onChange={e => set('avisoSuspensaoAtivo', e.target.checked)}
+        />
+        Ativar aviso de internet suspensa
+      </label>
+      <div className="space-y-3">
+        <Field
+          label="Nome do template aprovado"
+          value={tenant.avisoSuspensaoTemplate || ''}
+          onChange={v => set('avisoSuspensaoTemplate', v)}
+          placeholder="ex: internet_suspensa"
+        />
+        <Field
+          label="Códigos de status de bloqueio no sistema do provedor"
+          value={tenant.avisoSuspensaoStatus || ''}
+          onChange={v => set('avisoSuspensaoStatus', v)}
+          placeholder="ex: CA"
+        />
+        <p className="text-xs text-gray-400 -mt-2">
+          Use &ldquo;Contratos com a internet bloqueada&rdquo;, acima, para descobrir o código deste
+          provedor. Vazio não envia nada. Separe por vírgula se houver mais de um.
+        </p>
+        <Field
+          label="Atraso máximo, em dias"
+          value={tenant.avisoSuspensaoMaxDias ?? 30}
+          onChange={v => set('avisoSuspensaoMaxDias', v.replace(/\D/g, ''))}
+          placeholder="30"
+        />
+        <p className="text-xs text-gray-400 -mt-2">
+          Contado da fatura vencida mais antiga. Quem está cortado há mais tempo que isso fica de
+          fora: é caso de negociação com atendente, não de template.
+        </p>
+      </div>
+
+      <div className="mt-3 border border-dashed border-gray-200 rounded-lg p-3 space-y-2">
+        <p className="text-xs text-gray-400">
+          A prévia consulta o sistema do provedor e aplica todos os filtros, mas <strong>não envia
+          mensagem nenhuma</strong>. Se aparecer alguém que está em dia, o código de status está errado.
+        </p>
+        <button type="button" onClick={simular} disabled={carregando}
+          className="text-xs px-3 py-1.5 rounded-lg bg-gray-800 text-white disabled:opacity-50">
+          {carregando ? 'Consultando...' : 'Ver quem receberia (sem enviar)'}
+        </button>
+        {erro && <p className="text-xs text-red-600">{erro}</p>}
+        {res?.erro && <p className="text-xs text-amber-700">{res.erro}</p>}
+        {res && !res.erro && (
+          <div className="text-xs text-gray-700 space-y-1">
+            <p className="font-medium">
+              {res.cortados} cortados no sistema · {res.aptos} dentro das regras · {res.jaAvisados} já avisados
+            </p>
+            {(res.previa || []).map((p, i) => (
+              <div key={i} className="flex justify-between border-b border-gray-100 py-0.5">
+                <span>{p.cliente}</span>
+                <span className="text-gray-500">R$ {p.valor} · venc. {p.vencimento} · {p.atraso}d</span>
+              </div>
+            ))}
+            {!(res.previa || []).length && <p className="text-gray-400">Ninguém receberia agora.</p>}
+            {!!(res.descartados || []).length && (
+              <details className="pt-1">
+                <summary className="cursor-pointer text-gray-400">
+                  {res.descartados.length} fora das regras
+                </summary>
+                {res.descartados.map((d, i) => (
+                  <div key={i} className="flex justify-between py-0.5 text-gray-500">
+                    <span>{d.nome}</span><span>{d.motivo}</span>
+                  </div>
+                ))}
+              </details>
+            )}
+            {!!(res.falhas || []).length && (
+              <p className="text-red-600">{res.falhas.join(' | ')}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TestarLembreteCliente() {
   const [documento, setDocumento] = useState('');
   const [tipo, setTipo] = useState('pre');
@@ -2100,6 +2209,7 @@ export default function Settings() {
                   {tenant.lembreteFaturaAtivo && <TestarLembreteCliente />}
                   {tenant.lembreteFaturaAtivo && <TemplatesBotaoPagamento />}
                   <ContratosBloqueados />
+                  <AvisoSuspensao tenant={tenant} set={set} />
                 </div>
               )}
             </div>

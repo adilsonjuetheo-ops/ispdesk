@@ -81,6 +81,22 @@ export const tenants = pgTable('tenants', {
   // vai no botao. Mantido como flag porque a troca depende da Meta aprovar a
   // edicao do template: ate la o provedor continua no formato de 5 variaveis.
   lembreteFaturaBotaoUrl:      boolean('lembrete_fatura_botao_url').default(false),
+  // Aviso de internet suspensa: template com dois botões de resposta rápida
+  // ("Quero liberar agora" / "Enviar minha fatura") para quem está cortado
+  // por inadimplência. É cobrança paga pela Meta e vai para cliente irritado,
+  // então nasce desligado e cada campo abaixo é um freio.
+  avisoSuspensaoAtivo:    boolean('aviso_suspensao_ativo').default(false),
+  avisoSuspensaoTemplate: text('aviso_suspensao_template'),
+  // Códigos de `status_internet` do SGP que significam "cortado por falta de
+  // pagamento", separados por vírgula. NÃO tem padrão de propósito: o código
+  // muda de instalação para instalação (na Express é 'CA') e um palpite aqui
+  // é cobrança enviada a cliente em dia. Vazio = não manda nada.
+  avisoSuspensaoStatus:   text('aviso_suspensao_status'),
+  // Teto de atraso, em dias, contado da fatura vencida mais antiga do contrato.
+  // Acima disso não vale template: quem está cortado há meses não religa por
+  // WhatsApp, e o caso é negociação com atendente. Na Express havia um contrato
+  // com 1.143 dias de atraso na mesma lista dos de 10 dias.
+  avisoSuspensaoMaxDias:  integer('aviso_suspensao_max_dias').default(30),
   // false = conversa em atendimento humano nunca é encerrada pela varredura de
   // inatividade (fica aberta até o atendente resolver e fechar manualmente).
   // Default true preserva o comportamento de sempre pra quem não pediu isso.

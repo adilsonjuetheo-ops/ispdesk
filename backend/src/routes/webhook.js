@@ -773,13 +773,24 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // errado e foto com "ok" é comprovante, não promessa.
   // O provedor que não manda lembrete nenhum não paga as duas consultas: sem
   // lembrete no banco a busca só pode voltar vazia.
-  const lembrete = (!isAudio && !midiaData && tenant.lembreteFaturaAtivo)
+  const lembrete = (!isAudio && !midiaData && (tenant.lembreteFaturaAtivo || tenant.avisoSuspensaoAtivo))
     ? await lembreteRecenteDoCliente(tenant.id, remetente, wamid).catch(err => {
         console.error('[lembrete] Falha ao procurar lembrete recente:', err.message);
         return null;
       })
     : null;
-  const soAvisouQueVaiPagar = !!lembrete && respostaAoLembreteEncerra(texto);
+  // No aviso de internet suspensa isso NÃO vale: o cliente está cortado, e
+  // "vou pagar amanhã" vindo dele é justamente o caso do desbloqueio em
+  // confiança. Responder "combinado, obrigado" e encerrar deixaria sem
+  // internet quem o provedor acabou de convidar a resolver — a IA atende.
+  const soAvisouQueVaiPagar = !!lembrete && lembrete.tipo !== 'suspensa'
+    && respostaAoLembreteEncerra(texto);
+
+  // Quem toca em "Quero liberar agora" no aviso de internet suspensa não está
+  // abrindo conversa: está respondendo a uma mensagem que o provedor mandou
+  // minutos antes, com o nome dele dentro. Apresentar-se aqui é apresentação
+  // em cima de apresentação — e mais uma mensagem cobrada depois de uma paga.
+  const respondeAvisoDeSuspensao = lembrete?.tipo === 'suspensa';
 
   // Saudação do provedor, antes de qualquer resposta do bot.
   //
@@ -792,7 +803,7 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
   // mensal. Daí a opção entre mandar em toda conversa nova ou só no primeiro
   // contato daquele cliente.
   const saudacao = (tenant.mensagemBoasVindas || '').trim();
-  if (saudacao && conversaRecemCriada && !soAvisouQueVaiPagar) {
+  if (saudacao && conversaRecemCriada && !soAvisouQueVaiPagar && !respondeAvisoDeSuspensao) {
     const soNoPrimeiroContato = (tenant.boasVindasQuando || 'primeiro_contato') !== 'sempre';
     // Conta as conversas do cliente: a recém-criada já está no banco, então
     // primeiro contato é exatamente uma.

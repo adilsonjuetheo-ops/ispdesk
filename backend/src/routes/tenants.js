@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { getLimite, getUso, getMes } from '../services/limites.js';
 import { buscarContextoSgp, buscarContextoPorDocumentoSgp, criarSgp } from '../services/sgp.js';
 import { processarProvedor as processarLembretesProvedor, testarClienteEspecifico } from '../jobs/lembreteFaturas.js';
+import { processarProvedor as processarSuspensaoProvedor } from '../jobs/avisoSuspensao.js';
 import { diagnosticar } from '../services/diagnostico.js';
 
 // Tarifa de mensagem vinda do formulario. O provedor digita "0,035" porque e
@@ -125,6 +126,7 @@ router.put('/me', autenticar, async (req, res) => {
     assinaturaTipo, assinaturaToken, assinaturaExtra,
     lembreteFaturaAtivo, lembreteFaturaTemplatePre, lembreteFaturaTemplatePos, lembreteFaturaIdioma,
     lembreteFaturaLinkAssinante, lembreteFaturaDiasPos, contratoModelo, desbloqueioPrazo,
+    avisoSuspensaoAtivo, avisoSuspensaoTemplate, avisoSuspensaoStatus, avisoSuspensaoMaxDias,
     encerrarHumanoPorInatividade, encerrarSemAtendente, encerrarFilaPorInatividade, respostaLembrete, recebedoresLegitimos,
     horasInatividade, aceitaPix, npsAtivo, numerosIgnorados,
     custoMsgServico, custoMsgUtilidade,
@@ -133,6 +135,10 @@ router.put('/me', autenticar, async (req, res) => {
   // Dia 0 seria "no vencimento", que é o que o lembrete pré já cobre, e um
   // prazo gigante mandaria cobrança de dívida antiga como se fosse recente.
   const diasPos = Math.min(Math.max(Number(lembreteFaturaDiasPos) || 5, 1), 90);
+  // Teto do atraso que ainda vale aviso de suspensão. Mínimo 1 (dia nenhum não
+  // faria sentido: o cliente só é cortado depois de vencer) e máximo 365 —
+  // acima de um ano não é mais cobrança, é cadastro morto.
+  const maxDiasSuspensao = Math.min(Math.max(Math.round(Number(avisoSuspensaoMaxDias)) || 30, 1), 365);
   const [tenant] = await db.update(tenants)
     .set({
       nome, nomeFantasia, logoUrl, corPrimaria,
@@ -153,6 +159,13 @@ router.put('/me', autenticar, async (req, res) => {
       lembreteFaturaIdioma: lembreteFaturaIdioma || 'pt_BR',
       lembreteFaturaLinkAssinante: lembreteFaturaLinkAssinante?.trim() || null,
       lembreteFaturaDiasPos: diasPos,
+      avisoSuspensaoAtivo: !!avisoSuspensaoAtivo,
+      avisoSuspensaoTemplate: avisoSuspensaoTemplate?.trim() || null,
+      // Em CAIXA ALTA e sem espaço: é código de status do SGP ('CA'), e um
+      // 'ca ' digitado com espaço nunca casaria com o que o SGP devolve.
+      avisoSuspensaoStatus: (avisoSuspensaoStatus || '')
+        .split(/[,;\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean).join(',') || null,
+      avisoSuspensaoMaxDias: maxDiasSuspensao,
       encerrarHumanoPorInatividade: encerrarHumanoPorInatividade !== false,
       encerrarSemAtendente: encerrarSemAtendente !== false,
       encerrarFilaPorInatividade: encerrarFilaPorInatividade !== false,
@@ -257,6 +270,27 @@ router.post('/me/testar-lembretes', autenticar, async (req, res) => {
     // variáveis, mas não envia nada. É o que permite conferir se o SGP está
     // devolvendo os títulos certos sem usar cliente real como cobaia.
     const resultado = await processarLembretesProvedor(tenant, { simular: req.body?.simular === true });
+    res.json({ ok: true, resultado });
+  } catch (err) {
+    res.status(502).json({ ok: false, erro: err.message });
+  }
+});
+
+// Varredura do aviso de internet suspensa, sob demanda.
+//
+// Com `simular: true` consulta o SGP de verdade, aplica todos os filtros e
+// devolve a lista de quem receberia — sem mandar nada. É o jeito de conferir o
+// código de status antes do primeiro disparo: se a prévia trouxer alguém que
+// está em dia, o código configurado está errado.
+router.post('/me/testar-aviso-suspensao', autenticar, async (req, res) => {
+  if (!req.user.tenantId) return res.status(403).json({ erro: 'Sem tenant' });
+  if (req.user.role !== 'admin') return res.status(403).json({ erro: 'Apenas admins' });
+
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, req.user.tenantId)).limit(1);
+  if (!tenant) return res.status(404).json({ erro: 'Provedor não encontrado' });
+
+  try {
+    const resultado = await processarSuspensaoProvedor(tenant, { simular: req.body?.simular !== false });
     res.json({ ok: true, resultado });
   } catch (err) {
     res.status(502).json({ ok: false, erro: err.message });

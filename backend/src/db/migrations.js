@@ -227,6 +227,15 @@ export async function runMigrations() {
 
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS lembrete_fatura_botao_url boolean DEFAULT false`;
 
+    // Aviso de internet suspensa. Nasce desligado e sem código de status: o
+    // codigo que significa "cortado por falta de pagamento" e diferente em
+    // cada instalacao do SGP, e chutar aqui e mandar cobranca para quem esta
+    // em dia. Sem status preenchido o job nao envia nada.
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_ativo boolean DEFAULT false`;
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_template text`;
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_status text`;
+    await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_max_dias integer DEFAULT 30`;
+
     // Pagina publica de pagamento: o botao do template de lembrete aponta pra
     // ca. Sem indice unico por titulo, o lembrete pos-vencimento criaria um
     // segundo token pra mesma fatura e o link do D-1 ficaria com o PIX velho.

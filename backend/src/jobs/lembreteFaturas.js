@@ -26,7 +26,10 @@ function paraDataISO(diasOffset) {
   return d.toISOString().slice(0, 10);
 }
 
-async function registrarMensagemBot(tenant, telefone, texto) {
+// Grava no painel o que foi enviado por template, para o atendente ver o que o
+// cliente recebeu e para a IA saber que houve cobrança. Exportada porque o
+// aviso de internet suspensa precisa exatamente do mesmo registro.
+export async function registrarMensagemBot(tenant, telefone, texto) {
   // Procura nas duas grafias (com e sem o nono dígito) e prefere o contato que
   // já escreveu: é nele que a resposta do cliente vai cair.
   let [cliente] = await db.select().from(clientes)

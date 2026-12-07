@@ -1315,6 +1315,62 @@ export class IxcAdaptador extends SgpAdaptador {
     };
   }
 
+  // Quem está com a internet cortada E tem fatura vencida, para o aviso de
+  // suspensão. Devolve um candidato por contrato bloqueado, com as faturas
+  // vencidas DAQUELE contrato — quem decide se vale mandar mensagem é o job,
+  // que conhece as regras do template aprovado.
+  //
+  // A fatura é buscada por contrato, não por cliente: quem tem dois contratos
+  // receberia o valor do outro, e o cliente olha o que está escrito.
+  async listarSuspensosParaAviso(codigos = []) {
+    const alvo = (codigos || []).filter(Boolean);
+    if (!alvo.length) return [];
+
+    const { contratos } = await this.listarContratosBloqueados(alvo);
+    const hoje = new Date().toISOString().slice(0, 10);
+    const candidatos = [];
+
+    for (const ct of contratos) {
+      const data = await this.#listar('fn_areceber', {
+        qtype: 'fn_areceber.id_cliente',
+        query: ct.idCliente,
+        oper: '=',
+        rp: '200',
+        sortname: 'fn_areceber.data_vencimento',
+        sortorder: 'asc',
+        grid_param: JSON.stringify([{ TB: 'fn_areceber.status', OP: '=', P: 'A' }]),
+      }).catch(() => null);
+
+      const abertas = (data?.registros || []).filter(f => String(f.status) === 'A');
+      const vencidas = abertas
+        // Fatura sem o campo `id_contrato` na resposta: o IXC não devolveu a
+        // coluna, e aí não há como separar — conta. Fatura de OUTRO contrato
+        // não conta, mesmo sendo do mesmo cliente.
+        .filter(f => !('id_contrato' in f) || String(f.id_contrato ?? '') === String(ct.idContrato))
+        .filter(f => String(f.data_vencimento || '').slice(0, 10) < hoje)
+        .map(f => ({
+          id: String(f.id),
+          valor: f.valor,
+          dataVencimento: String(f.data_vencimento || '').slice(0, 10),
+        }))
+        .sort((a, b) => a.dataVencimento.localeCompare(b.dataVencimento));
+
+      const cliente = await this.#clientePorId(ct.idCliente);
+
+      candidatos.push({
+        idContrato: ct.idContrato,
+        idCliente: ct.idCliente,
+        statusInternet: ct.statusInternet,
+        clienteNome: cliente?.razao || null,
+        clienteCpfcnpj: cliente?.cnpj_cpf || null,
+        telefone: this.#formatarTelefoneWhatsapp(cliente?.telefone_celular || cliente?.whatsapp),
+        vencidas,
+      });
+    }
+
+    return candidatos;
+  }
+
   async buscarTelefonePorDocumento(doc) {
     // A varredura já carregou o cliente para montar o título; reaproveita em
     // vez de consultar o IXC de novo pelo mesmo cadastro.

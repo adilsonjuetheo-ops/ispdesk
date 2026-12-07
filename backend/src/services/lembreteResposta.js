@@ -62,7 +62,12 @@ export async function lembreteRecenteDoCliente(tenantId, telefone, wamidAtual) {
   // "[Sistema] Lembrete de fatura (pós-vencimento) enviado — Mensalidade,
   // vencimento 25/11/2026" → "pós-vencimento" e o resto, para a IA situar-se.
   const texto = String(lembrete.conteudo || '');
-  const tipo = /pós-vencimento|pos-vencimento/i.test(texto) ? 'vencida' : 'a vencer';
+  // "(internet suspensa)" é um caso à parte: além de vencida, a internet do
+  // cliente está cortada e ele recebeu dois botões de ação. A IA precisa saber
+  // disso para não responder como se fosse só um lembrete de pagamento.
+  const tipo = /internet suspensa/i.test(texto)
+    ? 'suspensa'
+    : /pós-vencimento|pos-vencimento/i.test(texto) ? 'vencida' : 'a vencer';
   const detalhe = texto.split('—').slice(1).join('—').trim() || null;
 
   return { enviadaEm: lembrete.enviada_em, tipo, detalhe };
@@ -75,16 +80,25 @@ export async function lembreteRecenteDoCliente(tenantId, telefone, wamidAtual) {
 export const RESPOSTA_LEMBRETE_PADRAO =
   'Combinado, obrigado pelo retorno! 😊 Se precisar de algo, estamos à disposição.';
 
+// Primeiro nome, capitalizado, para usar como vocativo. Devolve '' quando o
+// "nome" é só o número de telefone (cadastro que o próprio WhatsApp criou) ou
+// está vazio — chamar alguém de "5533988…" é pior do que não chamar de nada.
+//
+// Também serve aos templates: o SGP devolve o nome inteiro em CAIXA ALTA
+// ("EDSON RIBEIRO DE OLIVEIRA"), e "Olá, EDSON RIBEIRO DE OLIVEIRA" parece
+// grito de cobrança.
+export function primeiroNome(bruto) {
+  const limpo = String(bruto || '').trim();
+  if (!limpo || /^\+?\d[\d\s()-]*$/.test(limpo)) return '';
+  const primeiro = limpo.split(/\s+/)[0];
+  return primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase();
+}
+
 export function montarRespostaLembrete(tenant, cliente) {
   const modelo = (tenant?.respostaLembrete || '').trim() || RESPOSTA_LEMBRETE_PADRAO;
   if (!modelo.includes('{nome}')) return modelo;
 
-  const bruto = String(cliente?.nome || '').trim();
-  const ehTelefone = /^\+?\d[\d\s()-]*$/.test(bruto);
-  const primeiro = ehTelefone || !bruto ? '' : bruto.split(/\s+/)[0];
-  const nome = primeiro
-    ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase()
-    : '';
+  const nome = primeiroNome(cliente?.nome);
 
   // Sem nome, tira o vocativo inteiro em vez de deixar "Certinho, !".
   return nome
