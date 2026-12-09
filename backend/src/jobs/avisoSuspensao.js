@@ -4,6 +4,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { criarSgp } from '../services/sgp.js';
 import { enviarTemplate } from '../services/whatsapp.js';
 import { primeiroNome } from '../services/lembreteResposta.js';
+import { telefoneImplausivel } from '../services/telefone.js';
 import { registrarMensagemBot } from './lembreteFaturas.js';
 
 // Aviso de internet suspensa.
@@ -74,6 +75,14 @@ function peneirar(candidatos, { maxDias }) {
     }
     if (!c.telefone) {
       descartados.push({ nome, motivo: 'sem telefone no cadastro do SGP' });
+      continue;
+    }
+    // Telefone inventado no cadastro manda a cobrança para um estranho. Na
+    // primeira rodada deste aviso, 6 dos 23 envios foram para o mesmo
+    // 11111111111 — seis clientes diferentes, um único desconhecido.
+    const implausivel = telefoneImplausivel(c.telefone);
+    if (implausivel) {
+      descartados.push({ nome, motivo: `telefone inválido no cadastro (${implausivel})` });
       continue;
     }
     const atraso = diasDesde(fatura.dataVencimento);

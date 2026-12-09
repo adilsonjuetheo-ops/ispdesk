@@ -1,7 +1,7 @@
 import { db } from '../db/index.js';
 import { tenants, clientes, conversas, mensagens, lembreteFaturaEnviados } from '../db/schema.js';
 import { eq, and, ne, inArray, sql } from 'drizzle-orm';
-import { variantesTelefoneBR } from '../services/telefone.js';
+import { variantesTelefoneBR, telefoneImplausivel } from '../services/telefone.js';
 import { criarSgp } from '../services/sgp.js';
 import { enviarTemplate } from '../services/whatsapp.js';
 import { criarLinkFatura } from '../services/faturaLink.js';
@@ -85,6 +85,16 @@ async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simul
     if (!telefone) {
       console.warn(`[lembretes] Sem telefone para ${titulo.clienteNome} (fatura ${titulo.id})`);
       return { enviado: false, motivo: 'Telefone não encontrado no SGP' };
+    }
+
+    // Telefone de enfeite no cadastro não é "um telefone ruim": é o telefone
+    // de OUTRA pessoa, que passa a receber cobrança de um provedor que ela não
+    // conhece. Na Express, 39 cadastros ativos tinham 11111111111 e o lembrete
+    // de todos os 39 ia para o mesmo desconhecido — 41 templates em 120 dias.
+    const implausivel = telefoneImplausivel(telefone);
+    if (implausivel) {
+      console.warn(`[lembretes] Telefone de enfeite em ${titulo.clienteNome}: ${implausivel}`);
+      return { enviado: false, motivo: `Telefone inválido no cadastro (${implausivel})` };
     }
 
     const valor = Number(titulo.valorCorrigido || titulo.valor || 0).toFixed(2).replace('.', ',');

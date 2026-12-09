@@ -68,3 +68,47 @@ export function numeroParticular(texto, numero) {
   if (!alvo) return false;
   return chavesParticulares(texto).includes(alvo);
 }
+
+// Telefone de enfeite no cadastro do provedor — o que o atendente digita para
+// o sistema deixar salvar quando o cliente não deu número.
+//
+// Devolve o MOTIVO quando o número não serve para mandar mensagem, ou null
+// quando serve. Existe porque o cadastro não distingue "não tem telefone" de
+// "tem um telefone inventado", e o segundo caso é muito pior: o número é
+// sintaticamente válido, passa por qualquer verificação de formato, e a Meta
+// aceita e entrega — para quem quer que seja o dono de verdade daquela linha.
+//
+// Caso real, Express Fibra, 09/12/2026: 39 cadastros ativos no IXC com o
+// telefone 11111111111. Todo lembrete de fatura de qualquer um dos 39 ia para
+// +55 11 11111-1111 — 41 templates pagos em 120 dias, para um desconhecido em
+// São Paulo que nunca foi cliente de um provedor de Minas Gerais.
+export function telefoneImplausivel(numero) {
+  const d = String(numero || '').replace(/\D/g, '');
+  if (!d) return 'sem telefone';
+
+  // O que realmente marca um número de enfeite é o DESENHO dele, não o país:
+  // todos os dígitos iguais, ou a sequência que a pessoa digita correndo o
+  // dedo pelo teclado. Vale para qualquer número, brasileiro ou não.
+  const padrao = corpo => {
+    if (/^(\d)\1+$/.test(corpo)) return `${corpo} — todos os dígitos iguais`;
+    if ('0123456789'.includes(corpo) || '9876543210'.includes(corpo)) return `${corpo} — sequência`;
+    return null;
+  };
+
+  // Número de fora do Brasil existe na carteira de alguns provedores (há
+  // clientes com linha de Portugal e da Argentina que já conversaram com o
+  // atendimento). Não dá para aplicar DDD e nono dígito neles, mas também não
+  // é motivo para cortar o lembrete: só checa tamanho e desenho.
+  if (!d.startsWith('55')) {
+    if (d.length < 10 || d.length > 15) return `${d.length} dígitos, fora de qualquer padrão`;
+    return padrao(d.slice(2));
+  }
+
+  if (d.length < 12 || d.length > 13) return `${d.length} dígitos, fora do padrão brasileiro`;
+  const ddd = d.slice(2, 4);
+  if (Number(ddd) < 11) return `DDD ${ddd} não existe`;
+
+  const assinante = d.slice(4);
+  if (assinante.startsWith('0')) return `${assinante} — começa com zero`;
+  return padrao(assinante);
+}
