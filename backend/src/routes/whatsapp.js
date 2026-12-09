@@ -131,6 +131,29 @@ router.post('/embedded-signup-filial/:filialId', autenticar, apenasAdmin, async 
   }
 });
 
+// Tira o número principal do provedor (ex.: banido pela Meta) para conectar
+// outro. Desliga também o lembrete de fatura: sem número ele falharia todo
+// dia, e no número novo os modelos precisam ser aprovados de novo antes.
+// Conversas, contatos e histórico ficam.
+export async function desconectarNumeroPrincipal(tenantId) {
+  await db.update(tenants).set({
+    wabaId: null,
+    whatsappNumberId: null,
+    whatsappToken: null,
+    whatsappTokenExpiraEm: null,
+    whatsappConectadoEm: null,
+    lembreteFaturaAtivo: false,
+    atualizadoEm: new Date(),
+  }).where(eq(tenants.id, tenantId));
+}
+
+router.delete('/desconectar', autenticar, apenasAdmin, async (req, res) => {
+  if (!req.user.tenantId) return res.status(403).json({ erro: 'Sem tenant' });
+  await desconectarNumeroPrincipal(req.user.tenantId);
+  console.log(`[whatsapp] Número principal desconectado (tenant ${req.user.tenantId}) por ${req.user.nome}`);
+  res.json({ ok: true });
+});
+
 router.delete('/desconectar-filial/:filialId', autenticar, apenasAdmin, async (req, res) => {
   const { filialId } = req.params;
   const [filial] = await db.select().from(filiais)

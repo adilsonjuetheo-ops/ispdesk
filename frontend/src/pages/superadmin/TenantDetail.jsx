@@ -237,6 +237,16 @@ export default function TenantDetail() {
     } finally { setRenovando(false); }
   };
 
+  const handleDesconectarWhatsapp = async () => {
+    if (!window.confirm(`Desconectar o WhatsApp principal de ${tenant.nome}?\n\nO bot para de receber e responder por esse número e o lembrete de fatura é desligado. Conversas, contatos e histórico continuam. Depois o provedor conecta o número novo em Configurações → WhatsApp Business.`)) return;
+    try {
+      await api.post(`/tenants/${id}/desconectar-whatsapp`);
+      setTenant(t => ({ ...t, whatsappNumberId: null, whatsappToken: null, wabaId: null, whatsappConectadoEm: null, lembreteFaturaAtivo: false }));
+    } catch (err) {
+      setErro(err.response?.data?.erro || 'Erro ao desconectar');
+    }
+  };
+
   const handlePagaPorFora = async () => {
     if (!window.confirm('Marcar este provedor como "paga por fora"? Ele deixa de receber PIX automático, não é suspenso por falta de PIX e o aviso de pagamento pendente some do painel dele.')) return;
     try {
@@ -349,6 +359,14 @@ export default function TenantDetail() {
           </div>
           <Field dark label="WhatsApp Number ID" value={tenant.whatsappNumberId || ''} onChange={v => setTenant(t => ({ ...t, whatsappNumberId: v }))} />
           <Field dark label="WhatsApp Token" type="password" value={tenant.whatsappToken || ''} onChange={v => setTenant(t => ({ ...t, whatsappToken: v }))} />
+          {tenant.whatsappNumberId && (
+            <div className="col-span-full">
+              <button type="button" onClick={handleDesconectarWhatsapp}
+                className="inline-flex items-center gap-2 bg-red-900/40 hover:bg-red-900/60 border border-red-800/60 text-red-300 px-4 py-2 rounded-lg text-sm font-medium">
+                <Ban className="w-4 h-4" /> Desconectar WhatsApp principal
+              </button>
+            </div>
+          )}
         </div>
 
         {/* SGP */}

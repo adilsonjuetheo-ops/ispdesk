@@ -126,6 +126,18 @@ function WhatsappSection({ onConectado, mostrarManual, onToggleManual }) {
   // 'whatsapp_business_app_onboarding' = coexistência: o número já roda no app
   // WhatsApp Business do provedor e passa a valer nos dois lugares. A Meta
   // mostra um QR code no fim do fluxo, que ele lê pelo aparelho.
+  const handleDesconectar = async () => {
+    if (!window.confirm('Desconectar este número do ISPDesk?\n\nO bot para de receber e responder por ele e o lembrete de fatura é desligado. Conversas, contatos e histórico continuam. Use quando for trocar de número.')) return;
+    try {
+      await api.delete('/whatsapp/desconectar');
+      // Recarrega a tela inteira: o formulário abaixo ainda guarda o número
+      // antigo nos campos manuais, e um "Salvar" depois o reconectaria.
+      window.location.reload();
+    } catch (err) {
+      alert(err.response?.data?.erro || 'Erro ao desconectar');
+    }
+  };
+
   const handleConectar = async (featureType = '') => {
     setErro(''); setSucesso('');
     if (!import.meta.env.VITE_META_APP_ID) {
@@ -253,6 +265,18 @@ function WhatsappSection({ onConectado, mostrarManual, onToggleManual }) {
           <Smartphone className="w-4 h-4" />
           Já uso esse número no celular
         </button>
+
+        {status?.phoneNumberId && (
+          <button
+            type="button"
+            onClick={handleDesconectar}
+            disabled={conectando}
+            className="flex items-center gap-2 border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <WifiOff className="w-4 h-4" />
+            Desconectar
+          </button>
+        )}
       </div>
 
       <p className="mt-2 text-xs text-gray-500">

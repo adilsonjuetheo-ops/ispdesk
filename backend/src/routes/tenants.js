@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { getLimite, getUso, getMes } from '../services/limites.js';
 import { buscarContextoSgp, buscarContextoPorDocumentoSgp, criarSgp } from '../services/sgp.js';
 import { processarProvedor as processarLembretesProvedor, testarClienteEspecifico } from '../jobs/lembreteFaturas.js';
+import { desconectarNumeroPrincipal } from './whatsapp.js';
 import { processarProvedor as processarSuspensaoProvedor } from '../jobs/avisoSuspensao.js';
 import { diagnosticar } from '../services/diagnostico.js';
 
@@ -564,6 +565,14 @@ router.patch('/:id/vencimento', async (req, res) => {
 // Provedor que acerta a mensalidade por fora (boleto, transferência). Com
 // 'externo' o cron de cobrança não gera PIX, não suspende, e o painel dele
 // para de mostrar o aviso de PIX pendente. Volta ao PIX com /renovar.
+router.post('/:id/desconectar-whatsapp', async (req, res) => {
+  const [existe] = await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, req.params.id)).limit(1);
+  if (!existe) return res.status(404).json({ erro: 'Provedor não encontrado' });
+  await desconectarNumeroPrincipal(req.params.id);
+  console.log(`[whatsapp] Número principal desconectado pelo superadmin (tenant ${req.params.id})`);
+  res.json({ ok: true });
+});
+
 router.post('/:id/pagamento-externo', async (req, res) => {
   const [tenant] = await db.update(tenants)
     .set({ statusPagamento: 'externo', mpPaymentId: null, atualizadoEm: new Date() })
