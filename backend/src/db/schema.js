@@ -364,6 +364,34 @@ export const lembreteFaturaEnviados = pgTable('lembrete_fatura_enviados', {
   unico: uniqueIndex('idx_lembrete_enviado_unico').on(t.tenantId, t.tituloId, t.tipo),
 }));
 
+// Clientes cujo número não recebe o lembrete de fatura: sem telefone no SGP,
+// telefone de enfeite, ou a Meta recusou/não entregou (131026 — "não tem
+// WhatsApp"). Uma linha por cliente, com o motivo mais recente; sai sozinha
+// quando um lembrete volta a ser entregue. É a lista que o provedor usa para
+// corrigir o cadastro.
+export const lembreteProblemas = pgTable('lembrete_problemas', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  tenantId:     uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  documento:    text('documento').notNull(),
+  clienteNome:  text('cliente_nome'),
+  telefone:     text('telefone'),
+  motivo:       text('motivo').notNull(),
+  atualizadoEm: timestamp('atualizado_em').defaultNow(),
+}, (t) => ({
+  unico: uniqueIndex('idx_lembrete_problema_unico').on(t.tenantId, t.documento),
+}));
+
+// Liga o id da mensagem na Meta ao cliente do lembrete. A Meta só conta que
+// não entregou depois, pelo webhook de status, e lá vem só o id. Limpa em 30 dias.
+export const lembreteWamids = pgTable('lembrete_wamids', {
+  wamid:       text('wamid').primaryKey(),
+  tenantId:    uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  documento:   text('documento').notNull(),
+  clienteNome: text('cliente_nome'),
+  telefone:    text('telefone'),
+  enviadoEm:   timestamp('enviado_em').defaultNow(),
+});
+
 // Consumo de tokens da API de IA, somado por provedor/dia/modelo.
 //
 // Agregado, e não uma linha por chamada: o laço de ferramentas faz duas ou três

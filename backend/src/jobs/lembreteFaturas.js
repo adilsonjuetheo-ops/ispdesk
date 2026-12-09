@@ -2,6 +2,7 @@ import { db } from '../db/index.js';
 import { tenants, clientes, conversas, mensagens, lembreteFaturaEnviados } from '../db/schema.js';
 import { eq, and, ne, inArray, sql } from 'drizzle-orm';
 import { variantesTelefoneBR, telefoneImplausivel } from '../services/telefone.js';
+import { registrarProblema, guardarWamid } from '../services/lembreteProblemas.js';
 import { criarSgp } from '../services/sgp.js';
 import { enviarTemplate } from '../services/whatsapp.js';
 import { criarLinkFatura } from '../services/faturaLink.js';
@@ -80,10 +81,13 @@ export async function registrarMensagemBot(tenant, telefone, texto) {
 async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simular = false, usaBotao = false } = {}) {
   if (!nomeTemplate) return { enviado: false, motivo: 'Template não configurado' };
 
+  let telefone = null;
+  let respostaMeta = null;
   try {
-    const telefone = await sgp.buscarTelefonePorDocumento(titulo.clienteCpfcnpj);
+    telefone = await sgp.buscarTelefonePorDocumento(titulo.clienteCpfcnpj);
     if (!telefone) {
       console.warn(`[lembretes] Sem telefone para ${titulo.clienteNome} (fatura ${titulo.id})`);
+      if (!simular) await registrarProblema(tenant.id, { documento: titulo.clienteCpfcnpj, clienteNome: titulo.clienteNome, telefone: null, motivo: 'Sem telefone no cadastro do SGP' });
       return { enviado: false, motivo: 'Telefone não encontrado no SGP' };
     }
 
@@ -94,6 +98,7 @@ async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simul
     const implausivel = telefoneImplausivel(telefone);
     if (implausivel) {
       console.warn(`[lembretes] Telefone de enfeite em ${titulo.clienteNome}: ${implausivel}`);
+      if (!simular) await registrarProblema(tenant.id, { documento: titulo.clienteCpfcnpj, clienteNome: titulo.clienteNome, telefone, motivo: `Telefone inválido no cadastro (${implausivel})` });
       return { enviado: false, motivo: `Telefone inválido no cadastro (${implausivel})` };
     }
 
@@ -140,7 +145,7 @@ async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simul
       const token = await criarLinkFatura(tenant, titulo, { codigoPix, link: titulo.link });
       if (!token) return { enviado: false, motivo: 'Não foi possível gerar o link da página de pagamento' };
 
-      await enviarTemplate(
+      respostaMeta = await enviarTemplate(
         tenant, telefone, nomeTemplate, tenant.lembreteFaturaIdioma || 'pt_BR', parametros,
         { sufixoBotaoUrl: token },
       );
@@ -168,7 +173,7 @@ async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simul
         };
       }
 
-      await enviarTemplate(
+      respostaMeta = await enviarTemplate(
         tenant, telefone, nomeTemplate, tenant.lembreteFaturaIdioma || 'pt_BR',
         [...parametros, linkOuPix],
       );
@@ -176,11 +181,22 @@ async function enviarLembrete(tenant, sgp, titulo, nomeTemplate, rotulo, { simul
 
     const resumo = `[Sistema] Lembrete de fatura (${rotulo}) enviado — ${titulo.demonstrativo || 'Mensalidade'}, vencimento ${formatarData(titulo.dataVencimento)}, ${`R$ ${valor}`}.`;
     await registrarMensagemBot(tenant, telefone, resumo);
+    await guardarWamid(tenant.id, respostaMeta?.messages?.[0]?.id, {
+      documento: titulo.clienteCpfcnpj, clienteNome: titulo.clienteNome, telefone,
+    });
 
     console.log(`[lembretes] ${rotulo} enviado: ${titulo.clienteNome} (fatura ${titulo.id})`);
     return { enviado: true };
   } catch (err) {
     console.error(`[lembretes] Falha ao enviar ${rotulo} (fatura ${titulo.id}):`, err.message);
+    // Recusa da Meta por causa do número (não existe, formato inválido): vai
+    // para a lista de números a corrigir. Erro de modelo ou de conta não.
+    if (!simular && telefone && /131026|131009|recipient|phone number|"to"/i.test(err.message)) {
+      await registrarProblema(tenant.id, {
+        documento: titulo.clienteCpfcnpj, clienteNome: titulo.clienteNome, telefone,
+        motivo: 'A Meta recusou o número (inexistente ou formato inválido)',
+      });
+    }
     return { enviado: false, motivo: err.message };
   }
 }

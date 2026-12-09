@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { conversas, mensagens, clientes, tenants, npsRespostas, acoesBot } from '../db/schema.js';
+import { conversas, mensagens, clientes, tenants, npsRespostas, acoesBot, lembreteProblemas } from '../db/schema.js';
 import { eq, and, or, gte, lt, isNotNull, isNull, count, desc, sql } from 'drizzle-orm';
 import { autenticar, apenasAdmin } from '../middleware/auth.js';
 import { dentroDoHorario } from '../services/horarios.js';
@@ -139,6 +139,27 @@ router.get('/', async (req, res) => {
 // bot transferiu e ficaram esperando — e aqui o número precisa resistir a
 // quem duvidar dele.
 const MINUTOS_POR_ATENDIMENTO = 8;
+
+// Clientes cujo número não recebe o lembrete de fatura — para o provedor
+// corrigir o cadastro no SGP.
+router.get('/numeros-problema', async (req, res) => {
+  const tenantId = req.user.role === 'superadmin' ? req.query.tenantId : req.user.tenantId;
+  if (!tenantId) return res.status(400).json({ erro: 'tenantId obrigatório' });
+  const linhas = await db.select().from(lembreteProblemas)
+    .where(eq(lembreteProblemas.tenantId, tenantId))
+    .orderBy(desc(lembreteProblemas.atualizadoEm))
+    .limit(2000);
+  res.json(linhas);
+});
+
+// "Já corrigi": tira da lista. Se o número continuar ruim, o próximo lembrete
+// põe de volta.
+router.delete('/numeros-problema/:id', async (req, res) => {
+  const tenantId = req.user.role === 'superadmin' ? req.query.tenantId : req.user.tenantId;
+  await db.delete(lembreteProblemas)
+    .where(and(eq(lembreteProblemas.id, req.params.id), eq(lembreteProblemas.tenantId, tenantId)));
+  res.json({ ok: true });
+});
 
 router.get('/resultados', async (req, res) => {
   const tenantId = req.user.role === 'superadmin' ? req.query.tenantId : req.user.tenantId;

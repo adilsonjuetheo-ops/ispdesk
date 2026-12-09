@@ -2,6 +2,7 @@ import { db } from '../db/index.js';
 import { mensagens, conversas, webhookLog } from '../db/schema.js';
 import { and, lt, isNotNull, inArray } from 'drizzle-orm';
 import { limparLinksExpirados } from '../services/faturaLink.js';
+import { limparWamidsAntigos } from '../services/lembreteProblemas.js';
 
 const DIAS_RETENCAO = 90;
 const LOTE = 200;
@@ -20,6 +21,7 @@ async function limparWebhookLog() {
 
 export async function executarLimpeza() {
   await limparWebhookLog().catch(e => console.error('[Limpeza] Erro no webhook_log:', e.message));
+  await limparWamidsAntigos().catch(e => console.error('[Limpeza] Erro nos ids de lembrete:', e.message));
 
   // Páginas de pagamento vencidas. Guardar nome de cliente e código PIX pra
   // sempre não serve a ninguém: passado o prazo a página já nem abre.

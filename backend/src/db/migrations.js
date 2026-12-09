@@ -137,6 +137,28 @@ export async function runMigrations() {
     `;
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_lembrete_enviado_unico ON lembrete_fatura_enviados(tenant_id, titulo_id, tipo)`;
     await sql`ALTER TABLE mensagens ADD COLUMN IF NOT EXISTS erro text`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS lembrete_problemas (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        documento text NOT NULL,
+        cliente_nome text,
+        telefone text,
+        motivo text NOT NULL,
+        atualizado_em timestamp DEFAULT now()
+      )
+    `;
+    await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_lembrete_problema_unico ON lembrete_problemas(tenant_id, documento)`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS lembrete_wamids (
+        wamid text PRIMARY KEY,
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        documento text NOT NULL,
+        cliente_nome text,
+        telefone text,
+        enviado_em timestamp DEFAULT now()
+      )
+    `;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS chamado_setor_padrao text`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS mensagem_boas_vindas text`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS boas_vindas_quando text DEFAULT 'primeiro_contato'`;

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, X, Loader2, Search, Pencil, MessageSquare, Trash2 } from 'lucide-react';
+import { Plus, X, Loader2, Search, Pencil, MessageSquare, Trash2, PhoneOff } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth.js';
 import api from '../../lib/api.js';
 
 function formatarTelefone(numero) {
@@ -12,6 +13,7 @@ function formatarTelefone(numero) {
 
 export default function Contatos() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [contatos, setContatos] = useState([]);
   const [busca, setBusca] = useState('');
   const [loading, setLoading] = useState(true);
@@ -86,10 +88,18 @@ export default function Contatos() {
               {contatos.length}{contatos.length === 200 ? '+' : ''} cadastrados. Quem escreve entra aqui sozinho.
             </p>
           </div>
-          <button onClick={abrirNovo}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
-            <Plus className="w-4 h-4" /> Novo contato
-          </button>
+          <div className="flex items-center gap-2">
+            {user?.role === 'admin' && (
+              <button onClick={() => navigate('/numeros-invalidos')}
+                className="flex items-center gap-2 border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium">
+                <PhoneOff className="w-4 h-4 text-red-500" /> Números com problema
+              </button>
+            )}
+            <button onClick={abrirNovo}
+              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
+              <Plus className="w-4 h-4" /> Novo contato
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2 mb-4">

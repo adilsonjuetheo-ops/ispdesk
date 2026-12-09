@@ -11,6 +11,7 @@ import { enviarPushParaTenant } from '../services/pushNotification.js';
 import { registrarFalhaEnvio, registrarEntrega } from '../services/alertaEnvio.js';
 import { registrarCobrancaMeta } from '../services/custoMeta.js';
 import { motivoLegivel } from '../services/errosWhatsapp.js';
+import { statusDoLembrete } from '../services/lembreteProblemas.js';
 import { dentroDoHorario, proximoAtendimento } from '../services/horarios.js';
 import { getLimite, getUso, incrementarUso } from '../services/limites.js';
 import { registrarAtividade } from '../jobs/encerramentoInativo.js';
@@ -187,6 +188,12 @@ router.post('/', async (req, res) => {
           // painel precisa do que ela contou, não do que a gente contou.
           registrarCobrancaMeta(phoneNumberId, s)
             .catch(err => console.error('[custoMeta] Falha ao registrar cobrança:', err.message));
+
+          // Lembrete de fatura: falha entra na lista de números a corrigir,
+          // entrega tira dela. Não bloqueia o resto do processamento.
+          statusDoLembrete(s.id, s.status, s.status === 'failed'
+            ? motivoLegivel((s.errors || [])[0]?.code, (s.errors || [])[0]?.title || (s.errors || [])[0]?.message)
+            : null).catch(() => {});
 
           if (s.status === 'delivered') {
             await db.update(mensagens).set({ status: 'entregue', erro: null }).where(eq(mensagens.wamid, s.id)).catch(() => {});

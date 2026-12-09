@@ -14,6 +14,7 @@ import Ponto from './pages/tenant/Ponto.jsx';
 import Atalhos from './pages/tenant/Atalhos.jsx';
 import Lembretes from './pages/tenant/Lembretes.jsx';
 import Contatos from './pages/tenant/Contatos.jsx';
+import NumerosInvalidos from './pages/tenant/NumerosInvalidos.jsx';
 import Nps from './pages/tenant/Nps.jsx';
 import Incidentes from './pages/tenant/Incidentes.jsx';
 import Contratos from './pages/tenant/Contratos.jsx';
@@ -120,6 +121,11 @@ export default function App() {
           <Route path="/contratos" element={
             <ProtectedRoute roles={['admin']}>
               <Contratos />
+            </ProtectedRoute>
+          } />
+          <Route path="/numeros-invalidos" element={
+            <ProtectedRoute roles={['admin']}>
+              <NumerosInvalidos />
             </ProtectedRoute>
           } />
           <Route path="/resultados" element={
