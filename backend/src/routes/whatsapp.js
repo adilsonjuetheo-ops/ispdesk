@@ -87,10 +87,26 @@ router.post('/embedded-signup', autenticar, apenasAdmin, async (req, res) => {
       whatsappToken: accessToken,
       whatsappTokenExpiraEm: tokenExpiraEm,
       whatsappConectadoEm: new Date(),
+      // Número novo entra com os disparos automáticos DESLIGADOS, sempre.
+      //
+      // Trocar o número não troca as configurações: o provedor que reconectava
+      // depois de perder a conta voltava com lembrete de fatura e aviso de
+      // suspensão já ligados, e na manhã seguinte o número recém-nascido —
+      // sem aquecimento, sem reputação e com o cadastro ainda por conferir —
+      // disparava centenas de templates. Foi assim que a Express perdeu a
+      // conta antiga em 09/12/2026.
+      //
+      // Religar é um clique em Configurações. Reconquistar um número banido
+      // não é.
+      lembreteFaturaAtivo: false,
+      avisoSuspensaoAtivo: false,
       atualizadoEm: new Date(),
     }).where(eq(tenants.id, tenantId));
 
-    res.json({ ok: true, wabaId, phoneNumberId, displayPhone });
+    res.json({
+      ok: true, wabaId, phoneNumberId, displayPhone,
+      disparosDesligados: true,
+    });
   } catch (err) {
     console.error('[whatsapp/embedded-signup]', err.message);
     res.status(400).json({ erro: err.message || 'Erro ao conectar WhatsApp' });

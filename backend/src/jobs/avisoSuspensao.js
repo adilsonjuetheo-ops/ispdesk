@@ -2,7 +2,7 @@ import { db } from '../db/index.js';
 import { tenants, lembreteFaturaEnviados } from '../db/schema.js';
 import { eq, and, inArray } from 'drizzle-orm';
 import { criarSgp } from '../services/sgp.js';
-import { enviarTemplate } from '../services/whatsapp.js';
+import { enviarTemplate, motivoParaNaoDisparar } from '../services/whatsapp.js';
 import { primeiroNome } from '../services/lembreteResposta.js';
 import { telefoneImplausivel } from '../services/telefone.js';
 import { registrarMensagemBot } from './lembreteFaturas.js';
@@ -144,6 +144,16 @@ async function enviarAviso(tenant, candidato, { simular }) {
 export async function processarProvedor(tenant, { simular = false } = {}) {
   if (!tenant.avisoSuspensaoTemplate) {
     return { erro: 'Nenhum template de aviso de suspensão configurado.' };
+  }
+
+  // Igual aos lembretes: a prévia roda sempre, o envio não roda contra número
+  // banido, restrito ou com qualidade no vermelho.
+  if (!simular) {
+    const impedimento = await motivoParaNaoDisparar(tenant);
+    if (impedimento) {
+      console.warn(`[suspensao] ${tenant.nome}: envio cancelado — ${impedimento}`);
+      return { erro: `Envio cancelado: ${impedimento}.` };
+    }
   }
 
   const codigos = String(tenant.avisoSuspensaoStatus || '')

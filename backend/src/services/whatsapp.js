@@ -230,3 +230,46 @@ export async function enviarBotoes(tenant, para, texto, botoes) {
   }
   return res.json();
 }
+
+// O número deste provedor está em condição de receber uma varredura de
+// templates? Devolve o MOTIVO quando não está, ou null quando está.
+//
+// Uma varredura manda centenas de mensagens pagas de uma vez. Se o número
+// estiver banido, restrito ou com a qualidade no vermelho, isso vai de mal a
+// pior: contra conta travada só produz falha em série, e contra número em
+// observação é exatamente o comportamento que fecha a conta de vez.
+//
+// Em 09/12/2026 o número da Express foi banido às 11h38 e os jobs seguiram
+// agendados para o dia seguinte, sem nada no código que olhasse para isso.
+//
+// Falha de consulta NÃO bloqueia: Graph fora do ar não pode virar motivo para
+// ninguém receber lembrete. Só bloqueia o que a Meta afirmou.
+export async function motivoParaNaoDisparar(tenant) {
+  if (!tenant?.whatsappNumberId || !tenant?.whatsappToken) return 'número do WhatsApp não configurado';
+
+  let dados;
+  try {
+    const res = await fetch(
+      `${GRAPH}/${tenant.whatsappNumberId}?fields=status,quality_rating,display_phone_number`,
+      { headers: { Authorization: `Bearer ${tenant.whatsappToken}` } },
+    );
+    dados = await res.json();
+  } catch (err) {
+    console.warn(`[saude] Não deu para conferir o número de ${tenant.nome}: ${err.message}`);
+    return null;
+  }
+
+  if (dados?.error) {
+    console.warn(`[saude] Meta recusou a consulta do número de ${tenant.nome}: ${dados.error.message}`);
+    return null;
+  }
+
+  const status = String(dados.status || '').toUpperCase();
+  if (status && status !== 'CONNECTED' && status !== 'FLAGGED') {
+    return `o número está "${status}" na Meta`;
+  }
+  if (String(dados.quality_rating || '').toUpperCase() === 'RED') {
+    return 'a qualidade do número está em VERMELHO na Meta';
+  }
+  return null;
+}

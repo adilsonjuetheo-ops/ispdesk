@@ -4,7 +4,7 @@ import { eq, and, ne, inArray, sql } from 'drizzle-orm';
 import { variantesTelefoneBR, telefoneImplausivel } from '../services/telefone.js';
 import { registrarProblema, guardarWamid } from '../services/lembreteProblemas.js';
 import { criarSgp } from '../services/sgp.js';
-import { enviarTemplate } from '../services/whatsapp.js';
+import { enviarTemplate, motivoParaNaoDisparar } from '../services/whatsapp.js';
 import { criarLinkFatura } from '../services/faturaLink.js';
 import { detectarFormatoPorTemplate } from '../services/metaTemplates.js';
 
@@ -234,6 +234,16 @@ export async function processarProvedor(tenant, { simular = false } = {}) {
   const sgp = criarSgp(tenant);
   if (!sgp || typeof sgp.listarTitulosPorVencimento !== 'function') {
     return { erro: 'Este SGP não tem suporte a lembretes automáticos.' };
+  }
+
+  // Simulação não manda nada, então pode rodar com o número em qualquer
+  // estado — é justamente o que se quer olhar enquanto a conta está parada.
+  if (!simular) {
+    const impedimento = await motivoParaNaoDisparar(tenant);
+    if (impedimento) {
+      console.warn(`[lembretes] ${tenant.nome}: varredura cancelada — ${impedimento}`);
+      return { erro: `Varredura cancelada: ${impedimento}.` };
+    }
   }
 
   // A Meta aprova a edição do template quando quer, e no segundo seguinte o
