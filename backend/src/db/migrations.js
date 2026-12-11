@@ -258,6 +258,9 @@ export async function runMigrations() {
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_status text`;
     await sql`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS aviso_suspensao_max_dias integer DEFAULT 30`;
 
+    // Conversa aberta por aviso informativo: o bot nao responde nela.
+    await sql`ALTER TABLE conversas ADD COLUMN IF NOT EXISTS bot_silenciado boolean DEFAULT false`;
+
     // Pagina publica de pagamento: o botao do template de lembrete aponta pra
     // ca. Sem indice unico por titulo, o lembrete pos-vencimento criaria um
     // segundo token pra mesma fatura e o link do D-1 ficaria com o PIX velho.

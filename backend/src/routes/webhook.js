@@ -754,6 +754,20 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
     }
   }
 
+  // Conversa que nasceu de um aviso informativo: a IA não fala nela.
+  //
+  // O cliente recebeu "salve nosso novo contato" e responde "ok", "quem é?",
+  // "obrigado". Nada disso pede atendimento, e o bot se apresentando ali
+  // transforma um recado de uma via em conversa — e em mensagem cobrada.
+  //
+  // A mensagem dele JÁ FOI GRAVADA acima e aparece no painel normalmente: se
+  // for algo que mereça resposta, quem responde é o atendente. O silêncio vale
+  // só para esta conversa; quando ela fechar, a próxima volta ao normal.
+  if (conversa.botSilenciado) {
+    console.log(`[silenciada] ${tenant.nome}: ${remetente} respondeu ao aviso informativo — IA não responde`);
+    return;
+  }
+
   // Bloqueia bot se conta suspensa por inadimplência
   if (tenant.statusPagamento === 'suspenso') {
     const msg = 'Nosso atendimento automático está temporariamente suspenso. Por favor, entre em contato diretamente com o provedor.';

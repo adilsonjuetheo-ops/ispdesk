@@ -11,6 +11,7 @@ import { buscarContextoSgp, buscarContextoPorDocumentoSgp, criarSgp } from '../s
 import { processarProvedor as processarLembretesProvedor, testarClienteEspecifico } from '../jobs/lembreteFaturas.js';
 import { desconectarNumeroPrincipal } from './whatsapp.js';
 import { processarProvedor as processarSuspensaoProvedor } from '../jobs/avisoSuspensao.js';
+import { dispararAviso } from '../services/disparoInformativo.js';
 import { diagnosticar } from '../services/diagnostico.js';
 
 // Tarifa de mensagem vinda do formulario. O provedor digita "0,035" porque e
@@ -293,6 +294,34 @@ router.post('/me/testar-aviso-suspensao', autenticar, async (req, res) => {
   try {
     const resultado = await processarSuspensaoProvedor(tenant, { simular: req.body?.simular !== false });
     res.json({ ok: true, resultado });
+  } catch (err) {
+    res.status(502).json({ ok: false, erro: err.message });
+  }
+});
+
+// Aviso informativo de uma via para a base (hoje: a mudança de número).
+//
+// Simula por padrão. Só envia com `simular: false` explícito, e mesmo assim
+// em lote limitado: a base inteira de uma vez num número sem reputação é como
+// a Express perdeu a conta anterior. As conversas abertas por este disparo
+// nascem com o bot silenciado — é recado, não convite para conversa.
+router.post('/me/aviso-informativo', autenticar, async (req, res) => {
+  if (!req.user.tenantId) return res.status(403).json({ erro: 'Sem tenant' });
+  if (req.user.role !== 'admin') return res.status(403).json({ erro: 'Apenas admins' });
+
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, req.user.tenantId)).limit(1);
+  if (!tenant) return res.status(404).json({ erro: 'Provedor não encontrado' });
+
+  const { template, limite } = req.body || {};
+  if (!template) return res.status(400).json({ erro: 'Informe o nome do template aprovado' });
+
+  try {
+    const resultado = await dispararAviso(tenant, {
+      template,
+      limite: Math.min(Math.max(Number(limite) || 80, 1), 250),
+      simular: req.body?.simular !== false,
+    });
+    res.json({ ok: !resultado.erro, resultado });
   } catch (err) {
     res.status(502).json({ ok: false, erro: err.message });
   }

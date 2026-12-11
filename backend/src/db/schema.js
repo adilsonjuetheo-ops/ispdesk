@@ -262,6 +262,14 @@ export const conversas = pgTable('conversas', {
   // atendem assim, Mataverde e Express, que apareciam como se o bot tivesse
   // resolvido tudo sozinho.
   atendidaNoCelular: boolean('atendida_no_celular').default(false),
+  // Conversa aberta por um aviso que não espera resposta — hoje, o template
+  // que comunica a mudança de número.
+  //
+  // O cliente recebe "salve nosso novo contato" e responde "ok" ou "quem é?".
+  // Sem isto o bot se apresentaria e puxaria atendimento do nada, em cima de
+  // um recado que não pedia nada. A mensagem dele continua sendo gravada e
+  // aparece no painel: quem decide se responde é o atendente, não a IA.
+  botSilenciado:   boolean('bot_silenciado').default(false),
   resumoIa:        text('resumo_ia'),
   tags:            jsonb('tags').default('[]'),
   ultimaMensagem:  text('ultima_mensagem'),

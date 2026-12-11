@@ -1322,6 +1322,48 @@ export class IxcAdaptador extends SgpAdaptador {
   //
   // A fatura é buscada por contrato, não por cliente: quem tem dois contratos
   // receberia o valor do outro, e o cliente olha o que está escrito.
+  // A base inteira, para o aviso informativo de uma via.
+  //
+  // Devolve as duas listas cruas — contratos ativos e clientes ativos — em vez
+  // de já filtrar: quem decide quem recebe é o serviço de disparo, que conhece
+  // as regras (contrato ativo, telefone plausível, um envio por telefone), e
+  // precisa contar quantos caíram em cada regra para mostrar no painel.
+  async #paginarTudo(recurso, params) {
+    let page = 1;
+    let todos = [];
+    while (true) {
+      const data = await this.#listar(recurso, { ...params, page: String(page), rp: '500' });
+      const pagina = data?.registros || [];
+      todos = todos.concat(pagina);
+      const total = Number(data?.total ?? todos.length);
+      if (pagina.length === 0 || todos.length >= total) break;
+      page++;
+    }
+    return todos;
+  }
+
+  async baseParaAviso() {
+    const [contratos, clientes] = await Promise.all([
+      this.#paginarTudo('cliente_contrato', {
+        qtype: 'cliente_contrato.status', query: 'A', oper: '=',
+        sortname: 'cliente_contrato.id', sortorder: 'asc',
+      }),
+      this.#paginarTudo('cliente', {
+        qtype: 'cliente.ativo', query: 'S', oper: '=',
+        sortname: 'cliente.id', sortorder: 'asc',
+      }),
+    ]);
+
+    return {
+      contratos: contratos.map(ct => ({ idCliente: String(ct.id_cliente), idContrato: String(ct.id) })),
+      clientesAtivos: clientes.map(c => ({
+        id: String(c.id),
+        nome: c.razao || null,
+        telefone: this.#formatarTelefoneWhatsapp(c.telefone_celular || c.whatsapp),
+      })),
+    };
+  }
+
   async listarSuspensosParaAviso(codigos = []) {
     const alvo = (codigos || []).filter(Boolean);
     if (!alvo.length) return [];

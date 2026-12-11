@@ -65,6 +65,12 @@ export class SgpAdaptador {
     return [];
   }
 
+  // Base completa para o aviso informativo de uma via. Vazia = o SGP não sabe
+  // responder, e o disparo não manda nada para ninguém.
+  async baseParaAviso() {
+    return { contratos: [], clientesAtivos: [] };
+  }
+
   // Retorna o telefone (formato apto a WhatsApp) do cliente pelo CPF/CNPJ, ou null.
   async buscarTelefonePorDocumento(doc) {
     return null;
