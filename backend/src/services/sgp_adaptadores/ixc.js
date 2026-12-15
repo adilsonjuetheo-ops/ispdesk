@@ -618,6 +618,84 @@ export class IxcAdaptador extends SgpAdaptador {
     return escolhido?.id ? String(escolhido.id) : null;
   }
 
+  // --- Conexão do cliente (PPPoE e sinal óptico) -----------------------
+  //
+  // Para o painel do atendente: cada contrato com o login PPPoE (online, IP,
+  // MAC, desde quando) e a última leitura de sinal da ONU. Só leitura — nada
+  // aqui altera o IXC. Os nomes de campo variam entre versões do IXC, então
+  // cada valor é procurado em mais de um nome; o que não vier fica de fora e
+  // a tela simplesmente não mostra aquela linha.
+  async conexaoDoCliente({ whatsapp, documento }) {
+    const cliente = documento
+      ? await this.#buscarClientePorDocumento(documento)
+      : await this.#buscarClientePorTelefone(whatsapp);
+    if (!cliente) return { encontrado: false, contratos: [] };
+
+    const todos = await this.#contratosDoCliente(cliente.id) || [];
+    const vivos = todos.filter(ct => !STATUS_CONTRATO_ENCERRADO.has(ct.status));
+    const STATUS = { A: 'Ativo', S: 'Suspenso', I: 'Inativo', N: 'Pré-contrato', D: 'Cancelado' };
+    const INTERNET = {
+      A: 'Acesso liberado', D: 'Desativado', CM: 'Bloqueio manual', CA: 'Bloqueio automático',
+      FA: 'Financeiro em atraso', AA: 'Aguardando assinatura',
+    };
+    const campo = (obj, ...nomes) => {
+      for (const n of nomes) {
+        const v = obj?.[n];
+        if (v !== undefined && v !== null && String(v).trim() !== '' && !/^0000-00-00/.test(String(v))) return String(v).trim();
+      }
+      return null;
+    };
+    const numero = v => {
+      const n = Number(String(v ?? '').replace(',', '.'));
+      return Number.isFinite(n) && n !== 0 ? n : null;
+    };
+
+    const contratos = [];
+    for (const ct of vivos.slice(0, 5)) {
+      const logins = (await this.#listar('radusuarios', {
+        qtype: 'radusuarios.id_contrato', query: String(ct.id), oper: '=', rp: '10',
+      }).catch(() => null))?.registros || [];
+      const login = logins.find(l => l.ativo === 'S') || logins[0] || null;
+
+      let fibra = null;
+      if (login?.id) {
+        fibra = (await this.#listar('radpop_radio_cliente_fibra', {
+          qtype: 'radpop_radio_cliente_fibra.id_login', query: String(login.id), oper: '=', rp: '1',
+        }).catch(() => null))?.registros?.[0] || null;
+      }
+      if (!fibra) {
+        fibra = (await this.#listar('radpop_radio_cliente_fibra', {
+          qtype: 'radpop_radio_cliente_fibra.id_contrato', query: String(ct.id), oper: '=', rp: '1',
+        }).catch(() => null))?.registros?.[0] || null;
+      }
+
+      const online = campo(login, 'online');
+      contratos.push({
+        id: String(ct.id),
+        plano: campo(ct, 'contrato', 'descricao_aux_plano_venda'),
+        status: STATUS[ct.status] || ct.status || null,
+        internet: INTERNET[ct.status_internet] || ct.status_internet || null,
+        internetLiberada: ct.status_internet === 'A',
+        pppoe: login ? {
+          online: online == null ? null : online === 'S',
+          ip: campo(login, 'ip', 'ip_aux'),
+          usuario: campo(login, 'login'),
+          senha: campo(login, 'senha'),
+          mac: campo(login, 'mac'),
+          conectadoDesde: online === 'S' ? campo(login, 'ultima_conexao_inicial') : null,
+          ultimaQueda: online === 'S' ? null : campo(login, 'ultima_conexao_final'),
+        } : null,
+        sinal: fibra ? {
+          rx: numero(campo(fibra, 'sinal_rx', 'rx')),
+          tx: numero(campo(fibra, 'sinal_tx', 'tx')),
+          onu: campo(fibra, 'nome', 'onu_numero', 'serial', 'mac'),
+          lidoEm: campo(fibra, 'data_sinal', 'ultima_atualizacao'),
+        } : null,
+      });
+    }
+    return { encontrado: true, clienteNome: cliente.razao || null, contratos };
+  }
+
   // O IXC exige filial na criação do chamado. Provedor com uma só — que é o
   // caso de todos até agora — não deve ter que configurar isso à mão.
   async #primeiraFilial() {

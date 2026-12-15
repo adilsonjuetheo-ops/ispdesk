@@ -1100,6 +1100,35 @@ router.post('/:id/chamado', async (req, res) => {
   res.json({ protocolo: r.protocolo, aviso: r.aviso || null });
 });
 
+// Conexão do cliente: PPPoE e sinal da ONU, para o painel do atendente. Cada
+// sistema de gestão entrega o que a API dele tiver (hoje: IXC); os outros
+// respondem suportado:false e o painel esconde o bloco. Só leitura.
+//
+// A senha do PPPoE só vai para administrador: atendente vê o resto.
+router.get('/:id/conexao', async (req, res) => {
+  const [conversa] = await db.select().from(conversas).where(eq(conversas.id, req.params.id)).limit(1);
+  if (!conversa) return res.status(404).json({ erro: 'Conversa não encontrada' });
+  if (!podeAcessarConversa(req, conversa)) return res.status(403).json({ erro: 'Acesso negado' });
+
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, conversa.tenantId)).limit(1);
+  const sgp = criarSgp(tenant);
+  if (!sgp || typeof sgp.conexaoDoCliente !== 'function') return res.json({ suportado: false });
+
+  const [cliente] = await db.select().from(clientes).where(eq(clientes.id, conversa.clienteId)).limit(1);
+  try {
+    const r = await sgp.conexaoDoCliente({
+      whatsapp: cliente?.whatsapp,
+      documento: conversa.documentoValidado || null,
+    });
+    const verSenha = req.user.role === 'admin' || req.user.role === 'superadmin';
+    if (!verSenha) for (const ct of r.contratos || []) if (ct.pppoe) ct.pppoe.senha = null;
+    res.json({ suportado: true, ...r, consultadoEm: new Date().toISOString() });
+  } catch (err) {
+    console.error('[conexao] Falha ao consultar:', err.message);
+    res.status(502).json({ erro: 'Não foi possível consultar o sistema do provedor agora.' });
+  }
+});
+
 router.post('/:id/transfer', async (req, res) => {
   const { id } = req.params;
   const { agenteId } = req.body;

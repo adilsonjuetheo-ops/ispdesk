@@ -67,6 +67,122 @@ function Section({ title, children, defaultOpen = true }) {
   );
 }
 
+// Conexão do cliente (PPPoE + sinal óptico), vinda do sistema de gestão.
+// Monta só quando a seção é aberta: cada abertura consulta o IXC, e abrir
+// toda conversa não deve custar uma consulta a ele.
+function qualidadeSinal(rx) {
+  if (rx == null) return null;
+  if (rx >= -25) return { rotulo: 'Sinal excelente', cor: 'text-emerald-600 dark:text-emerald-400' };
+  if (rx > -28) return { rotulo: 'Atenção', cor: 'text-amber-600 dark:text-amber-400' };
+  return { rotulo: 'Crítico', cor: 'text-red-600 dark:text-red-400' };
+}
+
+function dataCurta(v) {
+  if (!v) return null;
+  const d = new Date(String(v).replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? v : format(d, 'dd/MM HH:mm');
+}
+
+function LinhaConexao({ rotulo, valor, copiar, cor }) {
+  if (valor == null || valor === '') return null;
+  return (
+    <div className="flex items-center justify-between gap-2 py-1 text-xs">
+      <span className="text-gray-500 dark:text-gray-400 shrink-0">{rotulo}</span>
+      <span className={`flex items-center gap-1 min-w-0 font-medium text-right ${cor || 'text-gray-800 dark:text-gray-100'}`}>
+        <span className="truncate">{valor}</span>
+        {copiar && <CopyButton texto={String(valor)} />}
+      </span>
+    </div>
+  );
+}
+
+function ConexaoCliente({ conversaId }) {
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [verSenha, setVerSenha] = useState(false);
+
+  const carregar = useCallback(() => {
+    setCarregando(true); setErro('');
+    api.get(`/conversations/${conversaId}/conexao`)
+      .then(r => setDados(r.data))
+      .catch(err => setErro(err.response?.data?.erro || 'Não foi possível consultar.'))
+      .finally(() => setCarregando(false));
+  }, [conversaId]);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  if (carregando && !dados) return <p className="text-xs text-gray-400 py-2">Consultando o sistema do provedor...</p>;
+  if (erro) return <p className="text-xs text-red-500 py-2">{erro}</p>;
+  if (!dados?.suportado) return <p className="text-xs text-gray-500 dark:text-gray-400 py-2">O sistema de gestão deste provedor ainda não fornece esses dados.</p>;
+  if (!dados.encontrado) return <p className="text-xs text-gray-500 dark:text-gray-400 py-2">Cliente não localizado no sistema do provedor. Se ele informar o CPF, tente de novo.</p>;
+  if (!dados.contratos.length) return <p className="text-xs text-gray-500 dark:text-gray-400 py-2">Nenhum contrato ativo.</p>;
+
+  return (
+    <div className="space-y-3">
+      {dados.contratos.map(ct => {
+        const q = qualidadeSinal(ct.sinal?.rx);
+        return (
+          <div key={ct.id} className="rounded-lg border border-gray-100 dark:border-gray-800 p-2.5">
+            <p className="text-xs font-semibold text-gray-800 dark:text-gray-100 mb-1">Contrato #{ct.id}</p>
+            <LinhaConexao rotulo="Situação"
+              valor={[ct.status, ct.internet].filter(Boolean).join(' · ')}
+              cor={ct.internetLiberada ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} />
+            <LinhaConexao rotulo="Plano" valor={ct.plano} />
+
+            {ct.pppoe && (
+              <>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-500 mt-2 mb-0.5">PPPoE</p>
+                <LinhaConexao rotulo="Status"
+                  valor={ct.pppoe.online == null ? null : ct.pppoe.online ? 'Online' : 'Offline'}
+                  cor={ct.pppoe.online ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'} />
+                <LinhaConexao rotulo="IP" valor={ct.pppoe.ip} copiar />
+                <LinhaConexao rotulo="Usuário" valor={ct.pppoe.usuario} copiar />
+                {ct.pppoe.senha && (
+                  <div className="flex items-center justify-between gap-2 py-1 text-xs">
+                    <span className="text-gray-500 dark:text-gray-400">Senha</span>
+                    <span className="flex items-center gap-1 font-medium text-gray-800 dark:text-gray-100">
+                      {verSenha ? ct.pppoe.senha : '••••••••'}
+                      <button onClick={() => setVerSenha(v => !v)} className="text-[10px] text-blue-600 hover:underline">
+                        {verSenha ? 'ocultar' : 'ver'}
+                      </button>
+                      <CopyButton texto={ct.pppoe.senha} />
+                    </span>
+                  </div>
+                )}
+                <LinhaConexao rotulo="MAC" valor={ct.pppoe.mac} copiar />
+                <LinhaConexao rotulo="Conectado desde" valor={dataCurta(ct.pppoe.conectadoDesde)} />
+                <LinhaConexao rotulo="Caiu em" valor={dataCurta(ct.pppoe.ultimaQueda)} />
+              </>
+            )}
+
+            {ct.sinal && (
+              <>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-500 mt-2 mb-0.5">Sinal óptico</p>
+                <LinhaConexao rotulo="RX" valor={ct.sinal.rx != null ? `${ct.sinal.rx.toFixed(2).replace('.', ',')} dBm` : null} cor={q?.cor} />
+                <LinhaConexao rotulo="TX" valor={ct.sinal.tx != null ? `${ct.sinal.tx.toFixed(2).replace('.', ',')} dBm` : null} />
+                <LinhaConexao rotulo="Qualidade" valor={q?.rotulo} cor={q?.cor} />
+                <LinhaConexao rotulo="ONU" valor={ct.sinal.onu} copiar />
+                <LinhaConexao rotulo="Leitura de" valor={dataCurta(ct.sinal.lidoEm)} />
+              </>
+            )}
+
+            {!ct.pppoe && !ct.sinal && (
+              <p className="text-xs text-gray-400 mt-1">Sem login PPPoE nem ONU vinculados a este contrato.</p>
+            )}
+          </div>
+        );
+      })}
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] text-gray-400">Excelente até −25 · atenção até −27,9 · crítico abaixo de −28 dBm</p>
+        <button onClick={carregar} disabled={carregando}
+          className="flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline disabled:opacity-50 shrink-0">
+          <RefreshCw className={`w-3 h-3 ${carregando ? 'animate-spin' : ''}`} /> Atualizar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CopyButton({ texto }) {
   const [copiado, setCopiado] = useState(false);
   function copiar() {
@@ -597,6 +713,10 @@ export default function ClientInfoPanel({ conversa, onAtualizar, conversas = [] 
         </Section>
       )}
 
+
+      <Section title="Conexão e sinal" defaultOpen={false}>
+        <ConexaoCliente conversaId={conversa.id} />
+      </Section>
 
       {/* Informações Principais */}
       <Section title="Dados do cliente" defaultOpen={false}>
