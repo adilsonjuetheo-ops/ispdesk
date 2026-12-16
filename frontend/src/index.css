@@ -48,6 +48,17 @@ time,
   border-radius: 4px;
 }
 
+/* A mensagem para onde a citação levou. Fica marcada por um instante: sem a
+   marca o salto parece a tela pulando sozinha, e quem clicou não acha o que
+   foi buscar. Sombra em vez de fundo porque o balão é opaco e cobriria a cor,
+   e cor estática em vez de animação porque quem pede menos movimento no
+   sistema tem a animação cortada logo abaixo e não veria marca nenhuma. */
+.destaque-citacao {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.45);
+  border-radius: 1rem;
+  transition: box-shadow 400ms ease-out;
+}
+
 ::selection {
   background: #dbeafe;
   color: #1e3a8a;

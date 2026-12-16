@@ -88,7 +88,7 @@ export async function uploadMidia(tenant, buffer, mimeType, filename) {
   return res.json();
 }
 
-export async function enviarMidia(tenant, para, mediaId, tipo, nome) {
+export async function enviarMidia(tenant, para, mediaId, tipo, nome, opcoes = {}) {
   const url = `${GRAPH}/${tenant.whatsappNumberId}/messages`;
   const mediaObj = tipo === 'image'
     ? { image: { id: mediaId } }
@@ -107,6 +107,7 @@ export async function enviarMidia(tenant, para, mediaId, tipo, nome) {
       to: para,
       type: tipo,
       ...mediaObj,
+      ...(opcoes.respondeA ? { context: { message_id: opcoes.respondeA } } : {}),
     }),
   });
   if (!res.ok) {
@@ -168,7 +169,10 @@ export async function enviarTemplate(tenant, para, nomeTemplate, idioma, paramet
   return res.json();
 }
 
-export async function enviarMensagem(tenant, para, texto) {
+// `opcoes.respondeA` é o wamid da mensagem citada. Vai como `context`, o mesmo
+// campo que o app do celular usa: o cliente vê o trecho citado acima da
+// resposta, em vez de receber uma frase solta sem saber do que se trata.
+export async function enviarMensagem(tenant, para, texto, opcoes = {}) {
   const url = `${GRAPH}/${tenant.whatsappNumberId}/messages`;
   const res = await fetch(url, {
     method: 'POST',
@@ -181,6 +185,7 @@ export async function enviarMensagem(tenant, para, texto) {
       to: para,
       type: 'text',
       text: { body: texto },
+      ...(opcoes.respondeA ? { context: { message_id: opcoes.respondeA } } : {}),
     }),
   });
 

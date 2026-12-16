@@ -704,6 +704,19 @@ router.post('/:id/close', async (req, res) => {
   res.json({ mensagem: 'Conversa encerrada' });
 });
 
+// Wamid da mensagem citada, confirmado contra ESTA conversa. O valor chega do
+// navegador, então não dá para repassá-lo à Meta como veio: um wamid de outra
+// conversa citaria no celular do cliente uma mensagem que não é dele. Devolve
+// null quando não serve, e o envio segue sem citação em vez de falhar — perder
+// a citação é menos ruim do que o atendente perder a resposta inteira.
+async function wamidCitavel(conversaId, valor) {
+  if (!valor || typeof valor !== 'string') return null;
+  const [alvo] = await db.select({ wamid: mensagens.wamid }).from(mensagens)
+    .where(and(eq(mensagens.conversaId, conversaId), eq(mensagens.wamid, valor)))
+    .limit(1);
+  return alvo?.wamid || null;
+}
+
 router.post('/:id/send', async (req, res) => {
   const { id } = req.params;
   const { texto } = req.body;
@@ -742,13 +755,32 @@ router.post('/:id/send', async (req, res) => {
   ]);
   const wConfig = await resolverWConfig(tenant, conversa);
 
+  const citado = await wamidCitavel(id, req.body.respondeA);
+
+  // A Meta recusa citar mensagem muito antiga, ou apagada no celular do
+  // cliente — e recusa o envio inteiro junto. Perder a resposta por causa do
+  // enfeite é o pior desfecho, então reenvia sem citar. Grava sem a citação
+  // também: mostrar no painel um trecho citado que o cliente não recebeu é a
+  // tela afirmando o que não aconteceu.
   let sentWamid = null;
+  let citadoEnviado = citado;
   try {
-    const apiRes = await enviarMensagem(wConfig, cliente.whatsapp, texto);
+    const apiRes = await enviarMensagem(wConfig, cliente.whatsapp, texto, { respondeA: citado });
     sentWamid = apiRes?.messages?.[0]?.id || null;
   } catch (err) {
-    console.error('Erro enviarMensagem:', err.message);
-    return res.status(502).json({ erro: err.message });
+    if (!citado) {
+      console.error('Erro enviarMensagem:', err.message);
+      return res.status(502).json({ erro: err.message });
+    }
+    console.warn('[send] Meta recusou a citação, reenviando sem ela:', err.message);
+    citadoEnviado = null;
+    try {
+      const apiRes = await enviarMensagem(wConfig, cliente.whatsapp, texto);
+      sentWamid = apiRes?.messages?.[0]?.id || null;
+    } catch (err2) {
+      console.error('Erro enviarMensagem:', err2.message);
+      return res.status(502).json({ erro: err2.message });
+    }
   }
 
   // A gravação da mensagem e a atualização do resumo da conversa também são
@@ -761,6 +793,7 @@ router.post('/:id/send', async (req, res) => {
       wamid: sentWamid,
       status: 'enviada',
       agenteNome: req.user.nome,
+      respondeA: citadoEnviado,
     }).returning(),
     db.update(conversas).set({
       ultimaMensagem: texto.slice(0, 200),
@@ -828,8 +861,23 @@ router.post('/:id/send-media', limitarUpload, upload.single('arquivo'), async (r
     }
   }
 
+  // O campo de resposta vem no FormData, como texto. Vale a mesma conferência
+  // do envio de texto: o wamid tem que ser de uma mensagem desta conversa.
+  const citado = await wamidCitavel(id, req.body?.respondeA);
+
   const { id: mediaId } = await uploadMidia(wConfig, corpo, mimeType, arquivo.originalname);
-  const mediaApiRes = await enviarMidia(wConfig, cliente.whatsapp, mediaId, tipo, arquivo.originalname);
+  // Mesma rede de segurança do texto: citação recusada não pode fazer o
+  // comprovante ou o boleto deixar de sair.
+  let citadoEnviado = citado;
+  let mediaApiRes;
+  try {
+    mediaApiRes = await enviarMidia(wConfig, cliente.whatsapp, mediaId, tipo, arquivo.originalname, { respondeA: citado });
+  } catch (err) {
+    if (!citado) throw err;
+    console.warn('[send-media] Meta recusou a citação, reenviando sem ela:', err.message);
+    citadoEnviado = null;
+    mediaApiRes = await enviarMidia(wConfig, cliente.whatsapp, mediaId, tipo, arquivo.originalname);
+  }
   const mediaWamid = mediaApiRes?.messages?.[0]?.id || null;
 
   const prefixo = tipo === 'image' ? '[Imagem]' : tipo === 'audio' ? '[Áudio]' : '[Arquivo]';
@@ -842,6 +890,7 @@ router.post('/:id/send-media', limitarUpload, upload.single('arquivo'), async (r
     wamid: mediaWamid,
     status: 'enviada',
     agenteNome: req.user.nome,
+    respondeA: citadoEnviado,
   }).returning();
 
   await db.update(conversas).set({

@@ -13,7 +13,7 @@ import {
   ImageIcon, Mic, Search, StickyNote, ArrowRightLeft, Tag,
   Check, CheckCheck, Bold, Italic, Strikethrough, Code,
   List, ListOrdered, Plus, ArrowLeft, Video, Sparkles, Maximize2, Clock,
-  MoreHorizontal, PanelRight, Play, Pause, BellRing, ChevronDown, Download, AlertTriangle, Wrench,
+  MoreHorizontal, PanelRight, Play, Pause, BellRing, ChevronDown, Download, AlertTriangle, Wrench, Reply,
 } from 'lucide-react';
 import { format, subDays, isToday, isYesterday } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -598,7 +598,58 @@ function StatusIcon({ status }) {
   return <Check className="w-3.5 h-3.5 text-gray-400 shrink-0" />;
 }
 
-function BolaoMsg({ msg, agenteNome, nomeAssistente, equipePorNome }) {
+// Como a mensagem aparece dentro de uma citação. Mídia vira rótulo curto: o
+// conteúdo cru traria "[Imagem] IMG_20261216_093212.jpg", que ocupa a linha
+// inteira sem dizer nada a quem está lendo.
+function resumoCitacao(msg) {
+  const c = msg?.conteudo || '';
+  if (/^\[Imagem\]/.test(c)) return '📷 Imagem';
+  if (/^\[Áudio\]/.test(c))  return '🎤 Áudio';
+  if (/^\[Vídeo\]/.test(c))  return '🎬 Vídeo';
+  if (/^\[(Arquivo|Documento)\]/.test(c)) return `📎 ${c.replace(PREFIXO_MIDIA, '').trim() || 'Arquivo'}`;
+  return c;
+}
+
+function autorDaMsg(msg, nomeCliente, nomeAssistente) {
+  if (msg?.origem === 'cliente') return nomeCliente || 'Cliente';
+  if (msg?.origem === 'bot') return nomeAssistente || 'Bot';
+  return msg?.agenteNome || 'Atendente';
+}
+
+// O trecho citado acima da resposta, como no WhatsApp. É clicável de
+// propósito: citar serve para apontar uma mensagem antiga, e quem lê quer ir
+// até ela — rolar o histórico à mão para achá-la anula o ganho.
+//
+// `msg` nulo é citação cujo original não está na lista carregada (mensagem de
+// outra conversa, ou anterior ao histórico). Mostra o espaço mesmo assim, em
+// vez de apagar a citação: sumir faria a resposta parecer solta.
+function Citacao({ msg, nomeCliente, nomeAssistente, onIr }) {
+  if (!msg) {
+    return (
+      <div className="mb-2 rounded-lg border-l-4 border-gray-300 bg-black/[0.04] px-2.5 py-1.5 dark:border-gray-600 dark:bg-white/[0.06]">
+        <span className="block text-xs italic text-gray-500 dark:text-gray-400">
+          Mensagem citada, fora do histórico carregado
+        </span>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onIr?.(msg.wamid)}
+      className="mb-2 block w-full rounded-lg border-l-4 border-blue-400 bg-black/[0.04] px-2.5 py-1.5 text-left transition-colors hover:bg-black/[0.09] dark:border-blue-500 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+    >
+      <span className="block text-xs font-semibold text-blue-600 dark:text-blue-400">
+        {autorDaMsg(msg, nomeCliente, nomeAssistente)}
+      </span>
+      <span className="block truncate text-xs text-gray-600 dark:text-gray-300">
+        {resumoCitacao(msg)}
+      </span>
+    </button>
+  );
+}
+
+function BolaoMsg({ msg, agenteNome, nomeAssistente, equipePorNome, citada, nomeCliente, onResponder, onIrParaMsg }) {
   const isCliente = msg.origem === 'cliente';
   const isBot = msg.origem === 'bot';
   const isNota = msg.origem === 'nota';
@@ -632,9 +683,30 @@ function BolaoMsg({ msg, agenteNome, nomeAssistente, equipePorNome }) {
     );
   }
 
+  // Só dá para citar o que a Meta conhece pelo wamid — é esse valor que vai no
+  // `context` do envio. Mensagem sem wamid (balão ainda enviando, resposta do
+  // bot gravada sem ele) não ganha o botão: a citação apareceria no painel e
+  // não no celular do cliente.
+  const botaoResponder = onResponder && msg.wamid ? (
+    <button
+      type="button"
+      onClick={() => onResponder(msg)}
+      title="Responder a esta mensagem"
+      aria-label="Responder a esta mensagem"
+      className="shrink-0 rounded-full p-1.5 text-gray-400 transition-opacity hover:bg-gray-100 hover:text-gray-600 focus-visible:opacity-100 dark:hover:bg-gray-800 dark:hover:text-gray-300 md:opacity-0 md:group-hover:opacity-100"
+    >
+      <Reply className="w-4 h-4" />
+    </button>
+  ) : null;
+
+  const citacao = msg.respondeA
+    ? <Citacao msg={citada} nomeCliente={nomeCliente} nomeAssistente={nomeAssistente} onIr={onIrParaMsg} />
+    : null;
+
   return (
-    <div className={clsx('flex mb-3', isCliente ? 'justify-start' : 'justify-end')}>
-      <div className="max-w-[85%] md:max-w-balao">
+    <div className={clsx('group flex mb-3 items-center gap-1', isCliente ? 'justify-start' : 'justify-end')}>
+      {!isCliente && botaoResponder}
+      <div data-wamid={msg.wamid || undefined} className="max-w-[85%] md:max-w-balao min-w-0">
         {!isCliente && (
           <p className="text-xs mb-1 flex items-center justify-end gap-1.5">
             {isBot
@@ -653,13 +725,17 @@ function BolaoMsg({ msg, agenteNome, nomeAssistente, equipePorNome }) {
           </p>
         )}
         {isMidia ? (
-          <MidiaBolao msg={{ ...msg, conversaId: msg.conversaId }} isCliente={isCliente} />
+          <>
+            {citacao}
+            <MidiaBolao msg={{ ...msg, conversaId: msg.conversaId }} isCliente={isCliente} />
+          </>
         ) : (
           <div className={clsx('rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap', {
             'bg-white border border-gray-200 text-gray-800 rounded-tl-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100': isCliente,
             'bg-emerald-50 text-emerald-900 rounded-tr-sm border border-emerald-100 dark:bg-emerald-950 dark:text-emerald-100 dark:border-emerald-900': isBot,
             'bg-blue-50 text-blue-900 rounded-tr-sm border border-blue-100 dark:bg-blue-950 dark:text-blue-100 dark:border-blue-900': !isCliente && !isBot,
           })}>
+            {citacao}
             {msg.conteudo}
             {/* Hora e visto dentro do balão, como no WhatsApp: a linha de
                 baixo, separada, gastava uma linha por mensagem. */}
@@ -694,6 +770,7 @@ function BolaoMsg({ msg, agenteNome, nomeAssistente, equipePorNome }) {
           </p>
         )}
       </div>
+      {isCliente && botaoResponder}
     </div>
   );
 }
@@ -1054,7 +1131,18 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
     if (!ultimaDoCliente?.enviadaEm) return false;
     return agoraMin - new Date(ultimaDoCliente.enviadaEm).getTime() < 24 * 60 * 60 * 1000;
   }, [msgs, agoraMin]);
+  // Quem é a mensagem citada de cada balão. Um índice por leva, em vez de
+  // varrer a lista inteira dentro de cada balão: numa conversa de 300
+  // mensagens isso era 300 varreduras por render.
+  const porWamid = useMemo(() => {
+    const m = new Map();
+    for (const x of msgs) if (x.wamid) m.set(x.wamid, x);
+    return m;
+  }, [msgs]);
   const [texto, setTexto] = useState('');
+  // Mensagem que o atendente escolheu citar. Guarda a mensagem inteira, e não
+  // só o wamid, porque a barra acima do campo mostra autor e trecho.
+  const [respondendo, setRespondendo] = useState(null);
   const [pendentes, setPendentes] = useState([]);
   const [temNovas, setTemNovas] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -1165,6 +1253,9 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
     // Balão otimista é da conversa em que foi digitado. Sem limpar, ele
     // aparecia na conversa seguinte como se fosse dela.
     setPendentes([]);
+    // A citação é de uma mensagem desta conversa; levá-la para a próxima
+    // mandaria o cliente novo ver um trecho que não é dele.
+    setRespondendo(null);
     setImagemColada(atual => { if (atual) URL.revokeObjectURL(atual.url); return null; });
     setTemNovas(false);
     setCarregando(true);
@@ -1275,6 +1366,27 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
     finally { setAcao(false); }
   };
 
+  const responderA = msg => {
+    // Nota interna não passa pelo WhatsApp, então citar ali prometeria ao
+    // atendente uma citação que o cliente nunca veria.
+    setAba('resposta');
+    setRespondendo(msg);
+    textareaRef.current?.focus();
+  };
+
+  // Clicar na citação sobe até a mensagem original e a marca por um instante.
+  const irParaMensagem = wamid => {
+    if (!wamid) return;
+    const el = msgAreaRef.current?.querySelector(`[data-wamid="${CSS.escape(wamid)}"]`);
+    if (!el) return;
+    // Sair do fim é decisão de quem clicou: sem isso o próximo ciclo do
+    // polling puxaria a vista de volta para baixo no meio da leitura.
+    atBottomRef.current = false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('destaque-citacao');
+    setTimeout(() => el.classList.remove('destaque-citacao'), 1600);
+  };
+
   // O envio atravessa a API do WhatsApp, o que leva um par de segundos. Antes o
   // campo só limpava no fim e nada aparecia até lá, então parecia travado. Agora
   // o balão entra na hora marcado como enviando; se falhar, ele some e o texto
@@ -1285,6 +1397,7 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
     if (!conteudo) return;
 
     const ehNota = aba === 'nota';
+    const citando = ehNota ? null : respondendo;
     const pendente = {
       id: `pendente-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       origem: ehNota ? 'nota' : 'agente',
@@ -1292,9 +1405,13 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
       enviadaEm: new Date().toISOString(),
       status: 'enviando',
       agenteNome: user?.nome,
+      respondeA: citando?.wamid || null,
     };
 
     setTexto('');
+    // Nota interna não gasta a citação: ela não vai para o WhatsApp, e quem
+    // anotou algo no meio do caminho continua querendo citar o mesmo balão.
+    if (!ehNota) setRespondendo(null);
     setPendentes(p => [...p, pendente]);
     // Mandar mensagem é intenção de estar no fim da conversa, esteja o atendente
     // onde estiver na rolagem.
@@ -1309,7 +1426,7 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
       try {
         const { data } = await api.post(
           `/conversations/${idAlvo}/${ehNota ? 'note' : 'send'}`,
-          { texto: conteudo },
+          { texto: conteudo, respondeA: citando?.wamid || null },
         );
         // Trocar de conversa com o envio no ar não pode fazer o balão cair na
         // conversa errada; a de destino recarrega sozinha no próximo ciclo.
@@ -1322,6 +1439,9 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
       } catch (err) {
         if (idAlvo !== conversaIdRef.current) return;
         setTexto(t => t || conteudo);
+        // Devolve a citação junto com o texto: reescrever a mensagem e ainda
+        // ter que reachar o balão citado é o dobro do trabalho perdido.
+        if (citando) setRespondendo(r => r || citando);
         alert(err.response?.data?.erro || 'Erro ao enviar mensagem. Verifique o token do WhatsApp.');
       } finally {
         setPendentes(p => p.filter(m => m.id !== pendente.id));
@@ -1373,9 +1493,13 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
     try {
       const form = new FormData();
       form.append('arquivo', arquivo);
+      // Responder com uma foto é comum ("é este o aparelho?"), então o anexo
+      // leva a citação igual ao texto.
+      if (respondendo?.wamid) form.append('respondeA', respondendo.wamid);
       await api.post(`/conversations/${conversa.id}/send-media`, form, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      setRespondendo(null);
       carregarMsgs();
       if (!eHumano) onAtualizar();
       return true;
@@ -1668,7 +1792,17 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
             {groupMsgsByDate(pendentes.length ? [...msgs, ...pendentes] : msgs).map(item =>
               item.type === 'separator'
                 ? <DateSeparator key={item.key} date={item.date} />
-                : <BolaoMsg key={item.key} msg={item.msg} agenteNome={item.msg.agenteNome || user?.nome} nomeAssistente={user?.nomeAssistente} equipePorNome={equipePorNome} />
+                : <BolaoMsg
+                    key={item.key}
+                    msg={item.msg}
+                    agenteNome={item.msg.agenteNome || user?.nome}
+                    nomeAssistente={user?.nomeAssistente}
+                    equipePorNome={equipePorNome}
+                    citada={item.msg.respondeA ? porWamid.get(item.msg.respondeA) || null : null}
+                    nomeCliente={conversa.clienteNome}
+                    onResponder={responderA}
+                    onIrParaMsg={irParaMensagem}
+                  />
             )}
             {(() => {
               const ultima = msgs[msgs.length - 1];
@@ -1844,6 +1978,30 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
               </div>
             ) : (
               <>
+                {/* Barra da citação, como a do WhatsApp. Fica acima do campo
+                    porque é antes de digitar que se confere o que está sendo
+                    citado — depois de enviado não há como desfazer. */}
+                {!isNota && respondendo && (
+                  <div className="mx-3 mt-2.5 flex items-start gap-2 rounded-xl border-l-4 border-blue-400 bg-blue-50 px-3 py-2 dark:border-blue-500 dark:bg-blue-950/60">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+                        Respondendo a {autorDaMsg(respondendo, conversa.clienteNome, user?.nomeAssistente)}
+                      </p>
+                      <p className="truncate text-xs text-gray-600 dark:text-gray-300">
+                        {resumoCitacao(respondendo)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRespondendo(null)}
+                      title="Cancelar a citação"
+                      aria-label="Cancelar a citação"
+                      className="shrink-0 rounded p-1 text-gray-500 transition-colors hover:text-red-500 dark:text-gray-400 dark:hover:text-red-400"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
                 {/* Textarea */}
                 <div className={clsx('mx-3 mt-2.5 mb-1 rounded-xl border focus-within:ring-2 transition-all', isNota
                   ? 'bg-yellow-50 border-yellow-200 focus-within:ring-yellow-300 dark:bg-yellow-950 dark:border-yellow-900'
@@ -1864,6 +2022,10 @@ export default function ChatWindow({ conversa, onAtualizar, onVoltar, painelAber
                     autoCapitalize="sentences"
                     onKeyDown={e => {
                       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleEnviar(e); }
+                      // Esc desfaz a citação sem tirar a mão do teclado. Só
+                      // quando há uma: senão engoliria o Esc de quem quer
+                      // fechar outra coisa.
+                      if (e.key === 'Escape' && respondendo) { e.preventDefault(); setRespondendo(null); }
                     }}
                     disabled={(!podeAtuar && !isNota) || (!isNota && !janelaAberta)}
                     placeholder={

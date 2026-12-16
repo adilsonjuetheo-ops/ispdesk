@@ -250,6 +250,10 @@ router.post('/', async (req, res) => {
           const wamid = msg.id;
           const remetente = msg.from;
           const nomeWa = contatosWa[remetente] || null;
+          // Cliente respondeu citando uma mensagem nossa (o "responder" do app
+          // dele). A Meta manda so o wamid do que foi citado; o painel resolve
+          // o resto procurando esse wamid na conversa.
+          const citado = msg.context?.id || null;
 
           // Número que o dono marcou como particular: para o ISPDesk ele não
           // existe. A saída é aqui, antes de transcrever áudio e de baixar
@@ -281,7 +285,7 @@ router.post('/', async (req, res) => {
               if (!texto) continue;
               isAudio = true;
               if (!await reservarWamid(wamid, tenant.id)) continue;
-              await processarWebhookMsg(tenant, remetente, texto, wamid, true, mediaId, nomeWa, filialEntrada);
+              await processarWebhookMsg(tenant, remetente, texto, wamid, true, mediaId, nomeWa, filialEntrada, null, citado);
               await confirmarWamid(wamid);
               continue;
             } catch (err) {
@@ -299,7 +303,7 @@ router.post('/', async (req, res) => {
               console.error('[Webhook] Erro ao baixar imagem:', err.message);
             }
             if (!await reservarWamid(wamid, tenant.id)) continue;
-            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, midiaData);
+            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, midiaData, citado);
             await confirmarWamid(wamid);
             continue;
           } else if (msg.type === 'document') {
@@ -315,7 +319,7 @@ router.post('/', async (req, res) => {
               }
             }
             if (!await reservarWamid(wamid, tenant.id)) continue;
-            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, midiaData);
+            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, midiaData, citado);
             await confirmarWamid(wamid);
             continue;
           } else if (msg.type === 'video') {
@@ -324,7 +328,7 @@ router.post('/', async (req, res) => {
             const caption = msg.video?.caption ? ` — "${msg.video.caption}"` : '';
             texto = `[Vídeo]${caption}`;
             if (!await reservarWamid(wamid, tenant.id)) continue;
-            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, null);
+            await processarWebhookMsg(tenant, remetente, texto, wamid, false, mediaId, nomeWa, filialEntrada, null, citado);
             await confirmarWamid(wamid);
             continue;
           } else if (msg.type === 'interactive') {
@@ -359,7 +363,7 @@ router.post('/', async (req, res) => {
           }
 
           if (!await reservarWamid(wamid, tenant.id)) continue;
-          await processarWebhookMsg(tenant, remetente, texto, wamid, isAudio, null, nomeWa, filialEntrada);
+          await processarWebhookMsg(tenant, remetente, texto, wamid, isAudio, null, nomeWa, filialEntrada, null, citado);
           await confirmarWamid(wamid);
         }
       }
@@ -463,6 +467,9 @@ async function processarEcho(tenant, filialEntrada, eco) {
     status: 'enviada',
     agenteNome: ORIGEM_CELULAR,
     midiaUrl: midiaDoEco(eco),
+    // Quem respondeu citando no app do celular: o painel mostra a citação
+    // igual, senão a conversa fica com uma resposta solta sem referência.
+    respondeA: eco.context?.id || null,
   });
   await atualizarUltMsg(conversa.id, texto, 'agente', ORIGEM_CELULAR);
 
@@ -554,7 +561,7 @@ function processarWebhookMsg(tenant, remetente, ...resto) {
   return atual;
 }
 
-async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudio = false, midiaUrl = null, nomeWa = null, filialEntrada = null, midiaData = null) {
+async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudio = false, midiaUrl = null, nomeWa = null, filialEntrada = null, midiaData = null, citado = null) {
   registrarAtividade();
   // Config efetiva de envio — usa número/token da filial se ela tiver o próprio
   const wConfig = (filialEntrada?.whatsappToken && filialEntrada?.whatsappNumberId)
@@ -649,6 +656,7 @@ async function processarMensagemRecebida(tenant, remetente, texto, wamid, isAudi
     conteudo: conteudoCliente,
     wamid,
     midiaUrl: midiaUrl || null,
+    respondeA: citado,
   });
   await atualizarUltMsg(conversa.id, conteudoCliente, 'cliente');
 

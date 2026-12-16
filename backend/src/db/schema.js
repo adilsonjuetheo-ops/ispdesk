@@ -306,6 +306,11 @@ export const mensagens = pgTable('mensagens', {
   status:     text('status').default('enviada'), // 'enviada' | 'entregue' | 'lida' | 'falhou'
   erro:       text('erro'),
   agenteNome: text('agente_nome'),
+  // Resposta citando outra mensagem, como no WhatsApp. Guarda o wamid do que
+  // foi citado, não o id interno: é esse mesmo valor que vai no
+  // `context.message_id` da Meta, então o cliente vê a citação no celular
+  // dele em vez de só a gente ver no painel.
+  respondeA:  text('responde_a'),
   enviadaEm:  timestamp('enviada_em').defaultNow(),
 });
 

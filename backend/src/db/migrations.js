@@ -336,6 +336,16 @@ export async function runMigrations() {
     `;
     await sql`CREATE INDEX IF NOT EXISTS idx_meta_cobranca_numero ON meta_cobranca(phone_number_id, status_em)`;
 
+    // Resposta citando outra mensagem. Guarda o wamid do citado, que é o que a
+    // Meta pede em `context.message_id` e o que o webhook entrega em
+    // `message.context.id` quando quem cita é o cliente.
+    await sql`ALTER TABLE mensagens ADD COLUMN IF NOT EXISTS responde_a text`;
+    // A tela resolve a citação procurando o wamid entre as mensagens da
+    // conversa. Sem índice isso é varredura numa tabela de ~150 mil linhas a
+    // cada balão citado.
+    await sql`CREATE INDEX IF NOT EXISTS idx_mensagens_responde_a
+                ON mensagens(responde_a) WHERE responde_a IS NOT NULL`;
+
     console.log('[migrations] OK');
   } catch (err) {
     console.error('[migrations] Erro:', err.message);
